@@ -1745,6 +1745,7 @@ function renderReport() {
       '<div class="kv"><span class="k">عدد القطع المبيعة</span><span class="v">' + monthSales.units + '</span></div>' +
       '<div class="kv"><span class="k">قيمة المخزن (بالتكلفة)</span><span class="v">' + money(stockValue()) + '</span></div>' +
     '</div>' +
+    '<button class="btn green block" style="margin:12px 0 14px" data-act="monthWa">📲 ابعت تقرير الشهر على واتساب</button>' +
     '<div class="card flat">' +
       '<div class="kv"><span class="k">بدأ اليوم بـ</span><span class="v">' + money(opening) + '</span></div>' +
       '<div class="kv"><span class="k">أجهزة استلمتها</span><span class="v">' + receivedToday + '</span></div>' +
@@ -2526,6 +2527,8 @@ document.addEventListener('click', (e) => {
   if (act === 'invWa') { invoiceWhatsApp(el.dataset.id); return; }
   if (act === 'devPage') { devPage(); return; }
   if (act === 'plan') { planSheet(el.dataset.id); return; }
+  if (act === 'monthWa') { monthWaSend(); return; }
+  if (act === 'monthWaGo') { try { window.open(window.__monthWaUrl || 'https://wa.me/', '_blank'); } catch (e) {} return; }
   if (act === 'pushOn') { notifEnable(); return; }
   if (act === 'pushTest') { notifTest(); return; }
   if (act === 'planPay') { paySheet(el.dataset.id, el.dataset.amt); return; }
@@ -3126,6 +3129,44 @@ function alertsCard() {
 }
 setInterval(function () { try { notifTick(); } catch (e) {} }, 6 * 3600 * 1000);
 document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { notifTick(); } catch (e) {} } });
+
+/* ---------- تقرير الشهر ---------- */
+function monthReportText(prefix) {
+  const p = prefix || monthPrefix(todayStr());
+  const ds = DB.devices || [];
+  const recv = ds.filter((d) => (d.receivedAt || '').slice(0, 7) === p).length;
+  const del = ds.filter((d) => (d.deliveredAt || '').slice(0, 7) === p);
+  const revenue = del.reduce((a, d) => a + (Number(d.price) || 0), 0);
+  const parts = del.reduce((a, d) => a + (Number(d.partsCost) || 0), 0);
+  const cash = (DB.cash || []).filter((c) => String(c.date || '').slice(0, 7) === p);
+  const cin = cash.filter((c) => c.type === 'in').reduce((a, c) => a + (Number(c.amount) || 0), 0);
+  const cout = cash.filter((c) => c.type !== 'in').reduce((a, c) => a + (Number(c.amount) || 0), 0);
+  const inst = cash.filter((c) => /قسط/.test(String(c.reason || ''))).reduce((a, c) => a + (Number(c.amount) || 0), 0);
+  const shop = DB.settings.shopName || 'المحل';
+  const mName = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'][Number(p.slice(5, 7)) - 1] || p;
+  return 'تقرير شهر ' + mName + ' — ' + shop + '\n' +
+    '• أجهزة استلمتها: ' + recv + '\n' +
+    '• أجهزة سلّمتها: ' + del.length + '\n' +
+    '• إيراد الصيانة: ' + money(revenue) + ' ج.م\n' +
+    '• قطع الغيار: ' + money(parts) + ' ج.م\n' +
+    '• ربح الصيانة: ' + money(revenue - parts) + ' ج.م\n' +
+    '• أقساط محصّلة: ' + money(inst) + ' ج.م\n' +
+    '• دخل الخزنة: ' + money(cin) + ' ج.م\n' +
+    '• مصروفات: ' + money(cout) + ' ج.م\n' +
+    '• فواتح لسه على العملاء: ' + money(totalOutstanding()) + ' ج.م\n' +
+    '• رصيد الخزنة دلوقتي: ' + money(totalCash()) + ' ج.م\n' +
+    '— Z-PRO';
+}
+function monthWaSend() {
+  const txt = monthReportText();
+  const n = waNumber(DB.settings.phone || '');
+  const url = 'https://wa.me/' + (n || '') + '?text=' + encodeURIComponent(txt);
+  openSheet('<h3>تقرير الشهر</h3>' +
+    '<div class="card"><div style="white-space:pre-wrap;font-size:13px;line-height:1.9">' + esc(txt) + '</div></div>' +
+    '<button class="btn green block" style="margin-top:10px" data-act="monthWaGo">📲 افتح واتساب وابعته</button>' +
+    '<button class="btn ghost block" style="margin-top:8px" data-act="close">إغلاق</button>');
+  window.__monthWaUrl = url;
+}
 
 /* ===== موديول المخزن ===== */
 const stockState = { q: '', filter: 'all' };
