@@ -719,7 +719,7 @@ async function activateCodeOnline(input) {
       code: fmtCode(code), code12: code, licenseId: 'MC' + code,
       plan: lic.plan || 'standard', master: false, fresh: true,
       maxDevices: Number(lic.maxDevices || 1), lastCheckAt: now,
-      expiresAt: lic.expiresAt || null, skew: (licRes.serverNow ? licRes.serverNow - Date.now() : 0)
+      devName: lic.devName || '', devPhone: lic.devPhone || '', expiresAt: lic.expiresAt || null, skew: (licRes.serverNow ? licRes.serverNow - Date.now() : 0)
     }
   };
 }
@@ -772,6 +772,7 @@ async function verifyLicenseOnline() {
   const sNow = r.serverNow || 0;
   if (sNow) { LICENSE.skew = sNow - Date.now(); LICENSE.maxSeen = Math.max(Number(LICENSE.maxSeen) || 0, sNow); }
   LICENSE.expiresAt = lic.expiresAt || null;
+  LICENSE.devName = lic.devName || ''; LICENSE.devPhone = lic.devPhone || '';
   if (lic.expiresAt && licenseNow() >= new Date(lic.expiresAt).getTime()) {
     saveLicense();
     return { expired: true, expiresAt: lic.expiresAt };
@@ -1624,9 +1625,9 @@ function renderReport() {
       '<div class="field"><label>رسالة واتساب: تذكير الضمان</label>' +
         '<textarea id="waWarrInput" dir="rtl">' + esc(waTemplate('warr')) + '</textarea>' +
         '<div class="hint">بيتبدّل تلقائي: {الاسم} {الجهاز} {المحل} {مدة_الضمان} {نهاية_الضمان}</div></div>' +
-      '<div class="field"><label>اسم المطوّر (يظهر في كارت أسفل الإعدادات)</label>' +
+      '<div class="field"><label>اسم المطوّر (اختياري، الأصل من الترخيص)</label>' +
         '<input id="devNameInput" type="text" value="' + esc(DB.settings.devName || '') + '" placeholder="الاسم"></div>' +
-      '<div class="field"><label>واتساب المطوّر</label>' +
+      '<div class="field"><label>واتساب المطوّر (اختياري)</label>' +
         '<input id="devPhoneInput" type="tel" inputmode="tel" dir="ltr" value="' + esc(DB.settings.devPhone || '') + '" placeholder="01xxxxxxxxx"></div>' +
       '<button class="btn dark block" data-act="saveSettings">حفظ الإعدادات</button>' +
       '<button class="btn red block" style="margin-top:10px" data-act="wipe">مسح كل البيانات</button>' +
@@ -1643,13 +1644,16 @@ function devWaLink(p) {
   return 'https://wa.me/' + d;
 }
 function devCardHtml() {
-  const name = String((DB.settings && DB.settings.devName) || '').trim();
-  const link = devWaLink(DB.settings && DB.settings.devPhone);
+  const S = DB.settings || {};
+  const ownP = String(S.devPhone || '').trim();
+  const phone = ownP || String((LICENSE && LICENSE.devPhone) || '').trim();
+  const name = (ownP ? String(S.devName || '') : String((S.devName || '') || (LICENSE && LICENSE.devName) || '')).trim();
+  const link = devWaLink(phone);
   if (!link) return '';
   return '<a class="devcard" href="' + esc(link) + '" target="_blank" rel="noopener">' +
     '<span class="devcard-ic">💬</span>' +
     '<span class="devcard-tx"><small>تطوير وصيانة البرنامج</small><b>' + esc(name || 'المطوّر') + '</b>' +
-    '<small dir="ltr">' + esc(String(DB.settings.devPhone).trim()) + '</small></span>' +
+    '<small dir="ltr">' + esc(phone) + '</small></span>' +
     '<span class="devcard-go">كلّمه واتساب ›</span></a>';
 }
 
