@@ -632,11 +632,11 @@ async function activateCodeOnline(input) {
   let licRes;
   try { licRes = await fbGet('licenses/' + code); }
   catch (e) { return { ok: false, error: 'مفيش نت. التفعيل محتاج نت أول مرة' }; }
-  if (licRes.status === 404) return { ok: false, error: 'الكود مش موجود، اتأكد منه' };
+  if (licRes.status === 404) { logReject(code, 'not_found'); return { ok: false, error: 'الكود مش موجود، اتأكد منه' }; }
   if (!licRes.ok) return { ok: false, error: 'مش عارفين نتأكد من الكود دلوقتي، جرّب تاني' };
 
   const lic = licRes.doc || {};
-  if (lic.status && lic.status !== 'active') return { ok: false, error: 'الكود ده موقوف، كلم صاحب البرنامج' };
+  if (lic.status && lic.status !== 'active') { logReject(code, 'disabled'); return { ok: false, error: 'الكود ده موقوف، كلم صاحب البرنامج' }; }
 
   let already = null;
   try { const a = await fbGet('activations/' + actId); if (a.ok) already = a.doc; } catch (e) {}
@@ -644,7 +644,7 @@ async function activateCodeOnline(input) {
   if (!already) {
     const max = Number(lic.maxDevices || 1);
     const used = Number(lic.devicesCount || 0);
-    if (used >= max) return { ok: false, error: MSG_LIMIT };
+    if (used >= max) { logReject(code, 'limit'); return { ok: false, error: MSG_LIMIT }; }
     try {
       let shop = '';
       try { shop = String((DB && DB.settings && DB.settings.shopName) || '').slice(0, 80); } catch (e) {}
@@ -670,9 +670,21 @@ async function activateCodeOnline(input) {
 
 /* ---------- تحقق دوري من الكود ---------- */
 function markProblem(kind) {
-  if (!LICENSE) return { problem: kind };
+  if (!LICENSE) return { problem: kind, blocked: true };
   if (!LICENSE.problemSince) { LICENSE.problemSince = new Date().toISOString(); saveLicense(); }
-  return { problem: kind, blocked: licenseBlocked() };
+  return { problem: kind, blocked: true };
+}
+function offlineStale() {
+  if (!LICENSE || !LICENSE.lastCheckAt) return false;
+  return (Date.now() - new Date(LICENSE.lastCheckAt).getTime()) > GRACE_MS;
+}
+async function logReject(code, reason) {
+  try {
+    await fbCreate('logs', 'log' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), {
+      code: String(code || '').slice(0, 40), deviceId: deviceId(), reason: String(reason || '').slice(0, 60),
+      at: new Date().toISOString()
+    });
+  } catch (e) {}
 }
 async function verifyLicenseOnline() {
   if (!LICENSE || LICENSE.master || !LICENSE.code12) return { skipped: true };
@@ -1423,6 +1435,7 @@ function renderReport() {
 
 /* ---------- الرسم العام ---------- */
 function render() {
+  if (LICENSE && LICENSE.problemSince) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); return; }
   const counts = countByStatus();
   document.getElementById('shopName').textContent = DB.settings.shopName || 'السنترال';
   document.getElementById('topSub').textContent = counts.all + ' جهاز في المحل · ' + (outstandingDevices().length) + ' فاتح';
@@ -1915,6 +1928,10 @@ function hideLock() {
 }
 
 /* ---------- بدء التشغيل ---------- */
+function wipeView() {
+  const v = document.getElementById('view');
+  if (v) v.innerHTML = '';
+}
 function lockWith(msg) {
   showLock();
   const err = document.getElementById('licenseErr');
@@ -1923,14 +1940,12 @@ function lockWith(msg) {
 function onLicenseCheck(res) {
   if (!res || !LICENSE) return;
   if (res.skipped || res.offline) return;
-  if (res.blocked) { lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); return; }
-  if (res.problem) {
-    const d = licenseGraceDaysLeft();
-    toast('الكود ' + (res.problem === 'gone' ? 'مش موجود' : 'موقوف') + '. البرنامج هيقف بعد ' + d + ' يوم، كلم صاحب البرنامج.');
-  }
+  if (res.blocked) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); return; }
+  if (res.offline && offlineStale()) { wipeView(); lockWith('محتاج نت لتأكيد الترخيص. وصّل النت وافتح البرنامج تاني.'); return; }
+  if (res.problem) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); }
 }
-if (isLicensed() && !licenseBlocked()) { hideLock(); render(); }
-else if (isLicensed()) { lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); }
+if (isLicensed() && !licenseBlocked() && !LICENSE.problemSince) { hideLock(); render(); }
+else if (isLicensed()) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); }
 else { showLock(); }
 if (isLicensed()) {
   const recheck = () => verifyLicenseOnline().then(onLicenseCheck).catch(() => {});
