@@ -452,6 +452,8 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .devav.big{width:78px;height:78px;margin-bottom:16px}
 .devav svg{display:block}
 
+.inv-brand{text-align:center;font-size:11px;font-weight:800;letter-spacing:.08em;color:#94a3b8;margin-top:6px}
+
 </style>
 </head>
 <body>
@@ -2019,6 +2021,7 @@ function invoiceHtml(v) {
       '<div class="inv-kv big"><span>المتبقي</span><b>' + esc(money(v.remain)) + '</b></div></div>' +
     '<div class="inv-warr">🛡️ ضمان الصيانة ' + v.warrDays + ' يوم' + (v.warrEnd ? ' · ينتهي ' + esc(v.warrEnd) : ' من تاريخ التسليم') + '</div>' +
     '<div class="inv-foot">شكراً لثقتكم في ' + esc(v.shop) + '</div>' +
+    '<div class="inv-brand">Z-PRO</div>' +
   '</div>';
 }
 function invoiceSheet(id) {
@@ -2072,6 +2075,9 @@ function invoiceCanvas(v) {
   y += 130;
   x.fillStyle = '#64748b'; x.textAlign = 'center'; x.font = '26px ' + F;
   x.fillText('شكراً لثقتكم في ' + v.shop, W / 2, y);
+  y += 34;
+  x.fillStyle = '#94a3b8'; x.font = 'bold 22px ' + F;
+  x.fillText('Z-PRO', W / 2, y);
   return c;
 }
 function invoiceSaveImage(id) {
