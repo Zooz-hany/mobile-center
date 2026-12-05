@@ -423,6 +423,13 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 #invPrint{display:none}
 @media print{body.printing>*:not(#invPrint){display:none!important}body.printing #invPrint{display:block!important;max-width:520px;margin:0 auto}body.printing{overflow:visible!important;background:#fff}}
 
+.devcard{display:flex;align-items:center;gap:12px;margin:14px 0 6px;padding:12px 14px;border-radius:16px;background:#fff;border:1px solid var(--line);text-decoration:none;color:inherit}
+.devcard-ic{font-size:24px}
+.devcard-tx{display:flex;flex-direction:column;flex:1;min-width:0}
+.devcard-tx small{color:var(--muted);font-size:12px}
+.devcard-tx b{font-size:15px}
+.devcard-go{color:#0d9488;font-weight:700;font-size:13px;white-space:nowrap}
+
 </style>
 </head>
 <body>
@@ -788,7 +795,7 @@ const STATUS_ORDER = ['waiting', 'repairing', 'ready', 'delivered'];
 function defaultState() {
   return {
     version: 1,
-    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30, waReadyTpl: '', waWarrTpl: '', invoiceSeq: 0 },
+    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30, waReadyTpl: '', waWarrTpl: '', invoiceSeq: 0, devName: '', devPhone: '' },
     devices: [],
     cash: [],
     products: [],
@@ -1617,10 +1624,33 @@ function renderReport() {
       '<div class="field"><label>رسالة واتساب: تذكير الضمان</label>' +
         '<textarea id="waWarrInput" dir="rtl">' + esc(waTemplate('warr')) + '</textarea>' +
         '<div class="hint">بيتبدّل تلقائي: {الاسم} {الجهاز} {المحل} {مدة_الضمان} {نهاية_الضمان}</div></div>' +
+      '<div class="field"><label>اسم المطوّر (يظهر في كارت أسفل الإعدادات)</label>' +
+        '<input id="devNameInput" type="text" value="' + esc(DB.settings.devName || '') + '" placeholder="الاسم"></div>' +
+      '<div class="field"><label>واتساب المطوّر</label>' +
+        '<input id="devPhoneInput" type="tel" inputmode="tel" dir="ltr" value="' + esc(DB.settings.devPhone || '') + '" placeholder="01xxxxxxxxx"></div>' +
       '<button class="btn dark block" data-act="saveSettings">حفظ الإعدادات</button>' +
       '<button class="btn red block" style="margin-top:10px" data-act="wipe">مسح كل البيانات</button>' +
       '<div class="hint" style="text-align:center;margin-top:14px">بياناتك محفوظة على الموبايل ده بس. اعمل تصدير نسخة كل فترة.</div>' +
-    '</div>';
+    '</div>' + devCardHtml();
+}
+
+/* ---------- كارت المطوّر ---------- */
+function devWaLink(p) {
+  let d = String(p || '').replace(/[^0-9]/g, '');
+  if (!d) return '';
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  else if (d.charAt(0) === '0') d = '2' + d.slice(1);
+  return 'https://wa.me/' + d;
+}
+function devCardHtml() {
+  const name = String((DB.settings && DB.settings.devName) || '').trim();
+  const link = devWaLink(DB.settings && DB.settings.devPhone);
+  if (!link) return '';
+  return '<a class="devcard" href="' + esc(link) + '" target="_blank" rel="noopener">' +
+    '<span class="devcard-ic">💬</span>' +
+    '<span class="devcard-tx"><small>تطوير وصيانة البرنامج</small><b>' + esc(name || 'المطوّر') + '</b>' +
+    '<small dir="ltr">' + esc(String(DB.settings.devPhone).trim()) + '</small></span>' +
+    '<span class="devcard-go">كلّمه واتساب ›</span></a>';
 }
 
 /* ---------- الرسم العام ---------- */
@@ -2012,6 +2042,8 @@ document.addEventListener('click', (e) => {
   if (act === 'saveSettings') {
     DB.settings.shopName = inputVal('shopNameInput') || 'السنترال';
     DB.settings.phone = inputVal('shopPhoneInput');
+    DB.settings.devName = inputVal('devNameInput');
+    DB.settings.devPhone = inputVal('devPhoneInput');
     DB.settings.openingBalance = inputNum('openingInput');
     DB.settings.warrantyDays = Math.max(0, Math.round(inputNum('warrantyInput')));
     { const r = inputVal('waReadyInput'), w = inputVal('waWarrInput');
