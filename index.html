@@ -668,7 +668,7 @@ async function activateCodeOnline(input) {
     ok: true,
     license: {
       code: fmtCode(code), code12: code, licenseId: 'MC' + code,
-      plan: lic.plan || 'standard', master: false,
+      plan: lic.plan || 'standard', master: false, fresh: true,
       maxDevices: Number(lic.maxDevices || 1), lastCheckAt: now
     }
   };
@@ -1726,10 +1726,12 @@ document.addEventListener('submit', (e) => {
       reset();
       if (!res || !res.ok) { setErr((res && res.error) || 'حصلت مشكلة، جرّب تاني'); return; }
       activateLicense(res.license);
-      if (res.license && res.license.code12) { setTimeout(function () { try { Cloud.start(res.license.code12); } catch (e) {} }, 0); }
       DB = loadDB();
       if (err) err.classList.add('hidden');
       hideLock(); render(); toast('النسخة اتفعّلت');
+      if (res.license && res.license.code12) {
+        setTimeout(function () { try { Cloud.start(res.license.code12); } catch (e) {} }, 0);
+      }
     }).catch(() => { reset(); setErr('حصلت مشكلة، جرّب تاني'); });
     return;
   }
@@ -2821,6 +2823,15 @@ Cloud.start = async function (code) {
     Cloud.ready = true;
     Cloud.last = cloudSnap();
     await cloudRegisterDevice();
+    if (Cloud.regError === 'revoked') {
+      Cloud.starting = false;
+      cloudKickDevice();
+      return;
+    }
+    if (typeof LICENSE !== 'undefined' && LICENSE && LICENSE.fresh) {
+      LICENSE.fresh = false;
+      try { saveLicense(); } catch (e) {}
+    }
     cloudSubscribe();
     await cloudMigrate();
     Cloud.starting = false;
@@ -2833,13 +2844,28 @@ Cloud.start = async function (code) {
 };
 
 /* ---------- تسجيل الجهاز في الترخيص ---------- */
+async function cloudClearOwnRevoked(ref) {
+  try {
+    const snap = await ref.get();
+    if (!snap.exists) return;
+    const d = snap.data() || {};
+    const rev = Array.isArray(d.revoked) ? d.revoked.slice() : [];
+    if (rev.indexOf(Cloud.uid) < 0) return;
+    await ref.update({ revoked: rev.filter(function (u) { return u !== Cloud.uid; }) });
+  } catch (e) {}
+}
+
 async function cloudRegisterDevice() {
   const ref = Cloud.db.collection('licenses').doc(Cloud.code);
   try {
+    const fresh = !!(typeof LICENSE !== 'undefined' && LICENSE && LICENSE.fresh);
+    if (fresh) await cloudClearOwnRevoked(ref);
     await Cloud.db.runTransaction(async function (tx) {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new Error('no-license');
       const d = snap.data() || {};
+      const rev = Array.isArray(d.revoked) ? d.revoked : [];
+      if (rev.indexOf(Cloud.uid) > -1) throw new Error('revoked');
       const devs = Array.isArray(d.devices) ? d.devices.slice() : [];
       if (devs.indexOf(Cloud.uid) > -1) return;
       if (d.status && d.status !== 'active') throw new Error('disabled');
@@ -2851,7 +2877,23 @@ async function cloudRegisterDevice() {
     Cloud.regError = null;
   } catch (e) {
     Cloud.regError = (e && e.message) || 'reg';
+    if (Cloud.regError === 'revoked') cloudKickDevice();
   }
+}
+
+/* ---------- الجهاز اتشال من الكود من لوحة صاحب البرنامج ---------- */
+function cloudKickDevice() {
+  Cloud.ready = false;
+  Cloud.starting = false;
+  Cloud.regError = 'revoked';
+  try { if (Cloud.licenseUnsub) { Cloud.licenseUnsub(); Cloud.licenseUnsub = null; } } catch (e) {}
+  try { clearLicense(); } catch (e) {}
+  try {
+    if (typeof lockWith === 'function') {
+      lockWith('الجهاز ده اتشال من الكود من صاحب البرنامج. لو محتاج ترجع لنفس الكود كلمه يسمح للجهاز تاني.');
+    } else if (typeof showLock === 'function') { showLock(); }
+  } catch (e) {}
+  try { if (typeof render === 'function') render(); } catch (e) {}
 }
 
 /* ---------- استقبال التغييرات من السيرفر ---------- */
@@ -2886,6 +2928,14 @@ function cloudSubscribe() {
       }
     }, function () {});
   });
+  try {
+    Cloud.licenseUnsub = Cloud.db.collection('licenses').doc(Cloud.code).onSnapshot(function (snap) {
+      if (!snap.exists) return;
+      const d = snap.data() || {};
+      const rev = Array.isArray(d.revoked) ? d.revoked : [];
+      if (rev.indexOf(Cloud.uid) > -1) cloudKickDevice();
+    }, function () {});
+  } catch (e) {}
   cloudShopRef().onSnapshot(function (snap) {
     if (!snap.exists) return;
     const d = snap.data() || {};
