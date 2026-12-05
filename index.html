@@ -637,7 +637,8 @@ async function fbGet(path) {
   const res = await fetch(FB_BASE + '/' + path + '?key=' + FB_KEY, { cache: 'no-store' });
   if (res.status === 404) return { status: 404, ok: false, doc: null };
   if (!res.ok) return { status: res.status, ok: false, doc: null, error: 'http ' + res.status };
-  return { status: 200, ok: true, doc: fbDoc(await res.json()) };
+  let sn = 0; try { sn = new Date(res.headers.get('date')).getTime() || 0; } catch (e) {}
+  return { status: 200, ok: true, doc: fbDoc(await res.json()), serverNow: sn };
 }
 async function fbPatch(path, obj, mask) {
   const fields = {};
@@ -680,6 +681,10 @@ async function activateCodeOnline(input) {
 
   const lic = licRes.doc || {};
   if (lic.status && lic.status !== 'active') { logReject(code, 'disabled'); return { ok: false, error: 'الكود ده موقوف، كلم صاحب البرنامج' }; }
+  if (lic.expiresAt) {
+    const sn0 = licRes.serverNow || Date.now();
+    if (sn0 >= new Date(lic.expiresAt).getTime()) { logReject(code, 'expired'); return { ok: false, error: 'الاشتراك في الكود ده خلص. كلم المطور عشان تجدّده.' }; }
+  }
 
   let already = null;
   try { const a = await fbGet('activations/' + actId); if (a.ok) already = a.doc; } catch (e) {}
@@ -706,9 +711,26 @@ async function activateCodeOnline(input) {
     license: {
       code: fmtCode(code), code12: code, licenseId: 'MC' + code,
       plan: lic.plan || 'standard', master: false, fresh: true,
-      maxDevices: Number(lic.maxDevices || 1), lastCheckAt: now
+      maxDevices: Number(lic.maxDevices || 1), lastCheckAt: now,
+      expiresAt: lic.expiresAt || null, skew: (licRes.serverNow ? licRes.serverNow - Date.now() : 0)
     }
   };
+}
+
+/* ---------- انتهاء الاشتراك ----------
+   الوقت المعتمد = وقت السيرفر (من هيدر Date في آخر تحقق) + فرق الساعة المحفوظ،
+   ومش بينزل أبدًا عن آخر وقت اتشاف (عشان رجوع ساعة التليفون ما يفتحش البرنامج).
+   والحماية الأساسية في قواعد Firestore بوقت السيرفر (request.time). */
+function licenseNow() {
+  if (!LICENSE) return Date.now();
+  const t = Math.max(Date.now() + (Number(LICENSE.skew) || 0), Number(LICENSE.maxSeen) || 0);
+  if (t > (Number(LICENSE.maxSeen) || 0)) LICENSE.maxSeen = t;
+  return t;
+}
+function licenseExpired() {
+  if (!LICENSE || !LICENSE.expiresAt) return false;
+  const e = new Date(LICENSE.expiresAt).getTime();
+  return !isNaN(e) && licenseNow() >= e;
 }
 
 /* ---------- تحقق دوري من الكود ---------- */
@@ -740,6 +762,13 @@ async function verifyLicenseOnline() {
   if (!r.ok) return { error: true };
   const lic = r.doc || {};
   if (lic.status && lic.status !== 'active') return markProblem('disabled');
+  const sNow = r.serverNow || 0;
+  if (sNow) { LICENSE.skew = sNow - Date.now(); LICENSE.maxSeen = Math.max(Number(LICENSE.maxSeen) || 0, sNow); }
+  LICENSE.expiresAt = lic.expiresAt || null;
+  if (lic.expiresAt && licenseNow() >= new Date(lic.expiresAt).getTime()) {
+    saveLicense();
+    return { expired: true, expiresAt: lic.expiresAt };
+  }
   LICENSE.problemSince = null;
   LICENSE.lastCheckAt = now;
   LICENSE.maxDevices = Number(lic.maxDevices || 1);
@@ -2273,17 +2302,26 @@ function lockWith(msg) {
   const err = document.getElementById('licenseErr');
   if (err) { err.textContent = msg; err.classList.remove('hidden'); }
 }
+function lockExpired() {
+  wipeView();
+  try { if (typeof Cloud !== 'undefined') { Cloud.ready = false; Cloud.starting = false; if (Cloud.licenseUnsub) { Cloud.licenseUnsub(); Cloud.licenseUnsub = null; } } } catch (e) {}
+  closeSheet();
+  const d = LICENSE && LICENSE.expiresAt ? fmtDate(LICENSE.expiresAt) : '';
+  lockWith('⛔ الاشتراك خلص' + (d ? ' يوم ' + d : '') + '. البرنامج واقف على الجهاز ده، وبياناتك محفوظة ومش هتتمسح. كلّم المطوّر عشان يجدّد الاشتراك، وبعدها اكتب الكود تاني هنا.');
+}
 function onLicenseCheck(res) {
   if (!res || !LICENSE) return;
   if (res.skipped || res.offline) return;
+  if (res.expired) { lockExpired(); return; }
   if (res.blocked) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); return; }
   if (res.offline && offlineStale()) { wipeView(); lockWith('محتاج نت لتأكيد الترخيص. وصّل النت وافتح البرنامج تاني.'); return; }
   if (res.problem) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); }
 }
-if (isLicensed() && !licenseBlocked() && !LICENSE.problemSince) { hideLock(); render(); }
+if (isLicensed() && licenseExpired()) { lockExpired(); }
+else if (isLicensed() && !licenseBlocked() && !LICENSE.problemSince) { hideLock(); render(); }
 else if (isLicensed()) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); }
 else { showLock(); }
-if (isLicensed() && LICENSE.code12 && !LICENSE.legacy && !licenseBlocked() && !LICENSE.problemSince) {
+if (isLicensed() && LICENSE.code12 && !LICENSE.legacy && !licenseBlocked() && !LICENSE.problemSince && !licenseExpired()) {
   setTimeout(function () { try { Cloud.start(LICENSE.code12); } catch (e) {} }, 0);
 }
 if (isLicensed()) {
@@ -2291,6 +2329,8 @@ if (isLicensed()) {
   setTimeout(recheck, 700);
   window.addEventListener('online', recheck);
   setInterval(recheck, 6 * 60 * 60 * 1000);
+  setInterval(function () { if (licenseExpired()) lockExpired(); else saveLicense(); }, 60 * 1000);
+  window.addEventListener('focus', recheck);
 }
 window.addEventListener('online', syncState);
 window.addEventListener('offline', syncState);
@@ -3350,6 +3390,7 @@ Cloud.flush = async function () {
       Cloud.syncError = null;
     } catch (e) {
       Cloud.syncError = (e && e.code) || 'write';
+      if (Cloud.syncError === 'permission-denied') { try { verifyLicenseOnline().then(onLicenseCheck).catch(function () {}); } catch (e2) {} }
       Cloud.last = prev;
       return;
     }
