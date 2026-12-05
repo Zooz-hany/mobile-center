@@ -2200,7 +2200,7 @@ function transferForm(fromId) {
     '<h3>تحويل جديد</h3>' +
     '<form data-form="transfer">' +
       '<div class="field"><label>من رقم</label>' +
-        '<select name="from" id="trFrom">' + opts(fromId || '') + '</select></div>' +
+        '<select name="from" id="trFrom">' + opts(fromId || (DB.wallets[0] ? DB.wallets[0].id : '')) + '</select></div>' +
       '<div class="field" id="trFromExtWrap"><label>رقم المُرسل (لو خارجي)</label>' +
         '<input name="fromNumber" id="trFromExt" type="tel" dir="ltr" style="text-align:left" placeholder="010xxxxxxxx"></div>' +
       '<div class="field"><label>إلى رقم</label>' +
@@ -2379,4 +2379,4 @@ window.walletForm = walletForm;
 
 </script>
 </body>
-</html>
+            </html>
