@@ -113,7 +113,7 @@ input:focus,select:focus{outline:2px solid rgba(47,124,246,.35);border-color:var
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyADMpO8e0E96ERyrU3mjTZPG2TbItObMXY',
@@ -207,6 +207,13 @@ function render() {
             + '<button class="btn sm danger" data-act="deldev" data-dev="' + String(u).replace(/[<>&"]/g, '') + '">حذف الجهاز</button></div>').join('')
         + '</div>';
     }
+    const revoked = Array.isArray(l.revoked) ? l.revoked : [];
+    if (revoked.length) {
+      devHtml += '<div style="margin-top:10px"><div class="mut">أجهزة مرفوضة (مش هتسجل نفسها تاني)</div>'
+        + revoked.map((u) => '<div class="dev"><span><code>' + String(u).replace(/[<>&]/g, '') + '</code></span>'
+            + '<button class="btn sm" data-act="allowdev" data-dev="' + String(u).replace(/[<>&"]/g, '') + '">السماح بالرجوع</button></div>').join('')
+        + '</div>';
+    }
     return '<div class="lic" data-id="' + l.id + '">'
       + '<div class="row" style="align-items:center;justify-content:space-between">'
       + '<div class="code">' + fmt(l.code) + '</div>'
@@ -272,12 +279,26 @@ async function act(id, what, devId) {
       try {
         const list = (Array.isArray(l.devices) ? l.devices : []).filter((x) => x !== devId);
         const count = Math.max(0, (Number(l.devicesCount) || 0) - 1);
-        await updateDoc(ref, { devices: list, devicesCount: count });
+        await updateDoc(ref, { devices: list, devicesCount: count, revoked: arrayUnion(devId) });
         const snapA = await getDocs(query(collection(db, 'activations'), where('code', '==', l.code)));
         for (const ad of snapA.docs) { try { await deleteDoc(ad.ref); } catch (e) {} }
         delete DEVICES[l.id];
         await loadLicenses();
         toast('اتشال الجهاز — الكود جاهز لجهاز جديد');
+      } catch (e) {
+        err('حصلت مشكلة: ' + (e && e.code ? e.code : 'try again'));
+      } finally {
+        busy = false;
+      }
+      return;
+    }
+    if (what === 'allowdev') {
+      if (!devId) return;
+      busy = true;
+      try {
+        await updateDoc(ref, { revoked: arrayRemove(devId) });
+        await loadLicenses();
+        toast('الجهاز ده مسموح يرجع تاني');
       } catch (e) {
         err('حصلت مشكلة: ' + (e && e.code ? e.code : 'try again'));
       } finally {
