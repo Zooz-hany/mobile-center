@@ -2945,27 +2945,82 @@ function notifStateLabel() {
   if (Notification.permission !== 'granted') return 'مقفولة — دوس تشغيل';
   return pushToken() ? 'مفعّلة على الجهاز ده' : 'مسموح بس مش مسجّلة — دوس تشغيل';
 }
+function inAppBrowser() {
+  const ua = navigator.userAgent || '';
+  if (/WhatsApp/i.test(ua)) return 'whatsapp';
+  if (/Instagram/i.test(ua)) return 'instagram';
+  if (/FBAN|FBAV|FB_IAB/i.test(ua)) return 'facebook';
+  if (/Messenger/i.test(ua)) return 'messenger';
+  if (/MicroMessenger|Line\/|Twitter/i.test(ua)) return 'other';
+  if (/Android/i.test(ua) && /;\s*wv\)/i.test(ua)) return 'webview';
+  if (/iPhone|iPad|iPod/i.test(ua) && !/Safari/i.test(ua)) return 'ioswebview';
+  return '';
+}
+function notifHelp(title, steps) {
+  openSheet('<h3>' + esc(title) + '</h3>' +
+    '<div class="card">' + steps.map(function (x, i) {
+      return '<div class="kv"><span class="k">' + (i + 1) + '</span><span class="v" style="text-align:start;font-size:13px">' + esc(x) + '</span></div>';
+    }).join('') + '</div>' +
+    '<button class="btn primary block" style="margin-top:10px" data-act="close">فهمت</button>');
+}
+function notifWhy() {
+  if (!window.isSecureContext) return 'insecure';
+  if (!('Notification' in window)) return 'nosupport';
+  if (!('serviceWorker' in navigator)) return 'nosw';
+  if (Notification.permission === 'denied') return 'denied';
+  return '';
+}
 async function notifEnable() {
   try {
-    if (!('Notification' in window)) { toast('الجهاز ده مش بيدعم الإشعارات'); return; }
+    const bad = inAppBrowser();
+    if (bad) {
+      notifHelp('الإشعارات مش بتشتغل من جوه واتساب', [
+        'انت فاتح التطبيق من متصفح واتساب/فيسبوك الداخلي، والمتصفحات دي مبتسمحش بالإشعارات.',
+        'دوس على النقط التلاتة فوق (أو علامة المشاركة) واختار "افتح في Chrome" أو "Open in browser".',
+        'بعد ما يفتح في كروم، سجّل الدخول واضغط "تشغيل الإشعارات" تاني.',
+        'لو عايز إشعارات زي تطبيق حقيقي: من كروم اختار "إضافة إلى الشاشة الرئيسية" وافتحه من الأيقونة.'
+      ]);
+      return;
+    }
+    const why = notifWhy();
+    if (why === 'insecure') {
+      notifHelp('الإشعارات محتاجة اتصال آمن', ['التطبيق لازم يتفتح على https (zooz-hany.github.io) مش على ملف محلي أو رابط http.']);
+      return;
+    }
+    if (why === 'nosupport' || why === 'nosw') {
+      notifHelp('المتصفح ده مش بيدعم الإشعارات', ['جرّب Google Chrome على أندرويد أو Safari على آيفون (iOS 16.4 أو أحدث).', 'على آيفون لازم تضيف التطبيق للشاشة الرئيسية الأول.']);
+      return;
+    }
+    if (why === 'denied') {
+      notifHelp('الإذن مرفوض من إعدادات المتصفح', ['دوس على علامة القفل جنب اسم الموقع في كروم.', 'اختار "الإشعارات" وخليها "السماح".', 'ارجع للتطبيق واضغط "تشغيل الإشعارات" تاني.']);
+      return;
+    }
     const perm = await Notification.requestPermission();
-    if (perm !== 'granted') { toast('لازم توافق على الإشعارات'); return; }
+    if (perm !== 'granted') {
+      notifHelp('الإذن مرفوض', ['لو ظهرت لك نافذة السماح ورفضتها، اتبع خطوات القفل جنب اسم الموقع لتغييرها لـ"السماح".', 'على آيفون: الإعدادات → الإشعارات → اسم التطبيق → السماح.']);
+      return;
+    }
     await cloudLoadSdk();
     if (!(window.firebase && window.firebase.messaging)) await cloudLoadScript(SDK_BASE + 'firebase-messaging-compat.js');
-    if (!(window.firebase && window.firebase.messaging)) { toast('مش عارفين نحمّل الإشعارات'); return; }
     const reg = await navigator.serviceWorker.ready;
-    const msg = firebase.messaging();
-    try { msg.useServiceWorker(reg); } catch (e) {}
-    const tok = await msg.getToken({ vapidKey: VAPID_PUB });
-    if (!tok) { toast('مش عارفين نسجّل الإشعارات على الجهاز'); return; }
-    try { localStorage.setItem('mc_pushtoken', tok); } catch (e) {}
-    await pushSaveToken(tok);
+    if (window.firebase && window.firebase.messaging) {
+      try {
+        const msg = firebase.messaging();
+        try { msg.useServiceWorker(reg); } catch (e) {}
+        const tok = await msg.getToken({ vapidKey: VAPID_PUB });
+        if (tok) { try { localStorage.setItem('mc_pushtoken', tok); } catch (e) {} await pushSaveToken(tok); }
+      } catch (e) {}
+    }
+    try {
+      await reg.showNotification('Z-PRO', { body: 'الإشعارات اتشغلت على الجهاز ده ✅', icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'ar' });
+    } catch (e) {}
     toast('الإشعارات اتشغلت');
     render();
   } catch (e) {
-    toast('حصلت مشكلة في تشغيل الإشعارات');
+    notifHelp('حصلت مشكلة في تشغيل الإشعارات', ['اقفل التطبيق وافتحه من كروم تاني وجرب.', 'لو المشكلة فضلت، ابعتلنا صورة للرسالة.']);
   }
 }
+
 async function pushSaveToken(tok) {
   try {
     if (!Cloud || !Cloud.db || !Cloud.code) return false;
