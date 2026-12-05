@@ -1,4 +1,4 @@
-const CACHE = 'central-v30';
+const CACHE = 'central-v32';
 const ASSETS = [
   './',
   './index.html',
@@ -65,4 +65,24 @@ self.addEventListener('fetch', (e) => {
       }).catch(() => caches.match('./index.html'));
     })
   );
+});
+
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { notification: { title: 'Z-PRO', body: (e.data && e.data.text && e.data.text()) || '' } }; }
+  const n = d.notification || d;
+  const title = n.title || 'Z-PRO';
+  const body = n.body || '';
+  const url = (d.data && d.data.url) || (n.data && n.data.url) || './';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: body, icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'ar', data: { url: url }
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './';
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => {
+    for (const c of cs) { if (c.url.indexOf('mobile-center') >= 0) { try { c.navigate(url); } catch (x) {} return c.focus(); } }
+    return clients.openWindow(url);
+  }));
 });
