@@ -2329,9 +2329,14 @@ if (isLicensed()) {
   setTimeout(recheck, 700);
   window.addEventListener('online', recheck);
   setInterval(recheck, 6 * 60 * 60 * 1000);
-  setInterval(function () { if (licenseExpired()) lockExpired(); else saveLicense(); }, 60 * 1000);
-  window.addEventListener('focus', recheck);
 }
+/* مؤقّت الانتهاء شغال دايمًا (حتى لو الجهاز اتفعّل بعد فتح الصفحة) */
+setInterval(function () {
+  if (!isLicensed()) return;
+  if (licenseExpired()) { lockExpired(); return; }
+  verifyLicenseOnline().then(onLicenseCheck).catch(function () {});
+}, 60 * 1000);
+window.addEventListener('focus', function () { if (isLicensed()) verifyLicenseOnline().then(onLicenseCheck).catch(function () {}); });
 window.addEventListener('online', syncState);
 window.addEventListener('offline', syncState);
 try {
