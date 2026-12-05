@@ -90,6 +90,10 @@ input:focus,select:focus{outline:2px solid rgba(47,124,246,.35);border-color:var
         <div><label>مدة الاشتراك</label><select id="newDur"><option value="0">بدون انتهاء</option><option value="30">شهر (30 يوم)</option><option value="90">3 شهور (90 يوم)</option><option value="365" selected>سنة (365 يوم)</option><option value="custom">مدة تانية بالأيام</option></select></div>
         <div><label>عدد الأيام (لو مدة تانية)</label><input id="newDays" type="number" min="0.0001" step="any" value="" dir="ltr" placeholder="مثال: 45"></div>
       </div>
+      <div class="row">
+        <div><label>اسم المطوّر (يظهر عند العميل)</label><input id="newDevName" type="text" placeholder="زوز هاني"></div>
+        <div><label>واتساب المطوّر</label><input id="newDevPhone" type="tel" dir="ltr" placeholder="01xxxxxxxxx"></div>
+      </div>
       <label>ملاحظة (اسم العميل / رقم تليفونه)</label>
       <input id="newNote" type="text" placeholder="مثال: محل النور — 0100...">
       <div style="margin-top:12px"><button class="btn primary" id="btnCreate" style="width:100%">اعمل كود جديد</button></div>
@@ -140,6 +144,7 @@ let LICENSES = [];
 let DEVICES = {};
 let busy = false;
 
+try { const d = JSON.parse(localStorage.getItem('mc_dev') || '{}'); if (d.n) $('newDevName').value = d.n; if (d.p) $('newDevPhone').value = d.p; } catch (e) {}
 function genCode() {
   const a = new Uint32Array(12);
   crypto.getRandomValues(a);
@@ -242,6 +247,7 @@ function render() {
       + '<button class="btn sm" data-act="toggle">' + (l.status === 'active' ? 'إيقاف' : 'تشغيل') + '</button>'
       + '<button class="btn sm" data-act="extend">تمديد</button>'
       + '<button class="btn sm danger" data-act="endnow">إنهاء الاشتراك الآن</button>'
+      + '<button class="btn sm" data-act="dev">بيانات المطوّر</button>'
       + '<button class="btn sm" data-act="max">تعديل الأجهزة</button>'
       + '<button class="btn sm" data-act="devs">' + (devs ? 'إخفاء الأجهزة' : 'الأجهزة') + '</button>'
       + '<button class="btn sm danger" data-act="del">حذف</button>'
@@ -293,6 +299,17 @@ async function act(id, what, devId) {
       await updateDoc(ref, { expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
       await loadLicenses();
       toast('الاشتراك اتنهى');
+      return;
+    }
+    if (what === 'dev') {
+      const n = prompt('اسم المطوّر (بيظهر عند العميل)', String(l.devName || ''));
+      if (n === null) return;
+      const p = prompt('رقم واتساب المطوّر', String(l.devPhone || ''));
+      if (p === null) return;
+      busy = true;
+      await updateDoc(ref, { devName: n.trim(), devPhone: p.trim() });
+      await loadLicenses();
+      toast('اتحفظت بيانات المطوّر');
       return;
     }
     if (what === 'max') {
@@ -397,6 +414,10 @@ $('btnCreate').addEventListener('click', async () => {
       code: code, maxDevices: max, devicesCount: 0, devices: [], revoked: [], status: 'active',
       plan: plan, note: note, createdAt: new Date().toISOString()
     };
+    const dn = $('newDevName').value.trim(), dp = $('newDevPhone').value.trim();
+    try { localStorage.setItem('mc_dev', JSON.stringify({ n: dn, p: dp })); } catch (e) {}
+    if (dn) payload.devName = dn;
+    if (dp) payload.devPhone = dp;
     if (days > 0) payload.expiresAt = Timestamp.fromMillis(Date.now() + Math.round(days * 86400000));
     await setDoc(doc(db, 'licenses', code), payload);
     $('newCode').textContent = fmt(code);
