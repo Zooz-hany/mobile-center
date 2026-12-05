@@ -1869,7 +1869,7 @@ function invoiceSaveImage(id) {
 /* ---------- إرسال الفاتورة على واتساب ---------- */
 function invoiceShareText(v) {
   const L = [];
-  L.push('🧾 فاتورة صيانة — ' + v.shop);
+  L.push('فاتورة صيانة — ' + v.shop);
   L.push('رقم: ' + v.no);
   if (v.customer) L.push('العميل: ' + v.customer);
   if (v.device) L.push('الجهاز: ' + v.device);
@@ -1878,7 +1878,7 @@ function invoiceShareText(v) {
   L.push('المدفوع: ' + money(v.paid));
   L.push('المتبقي: ' + money(v.remain));
   L.push('ضمان ' + v.warrDays + ' يوم' + (v.warrEnd ? ' · ينتهي ' + v.warrEnd : ''));
-  if (v.shopPhone) L.push('📞 ' + v.shopPhone);
+  if (v.shopPhone) L.push('تليفون المحل: ' + v.shopPhone);
   return L.join('\n');
 }
 /* بنجهّز الصورة كملف بشكل متزامن عشان مشاركة الموبايل تشتغل من نفس الضغطة */
