@@ -796,7 +796,7 @@ const STATUS_ORDER = ['waiting', 'repairing', 'ready', 'delivered'];
 function defaultState() {
   return {
     version: 1,
-    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30, waReadyTpl: '', waWarrTpl: '', invoiceSeq: 0, devName: '', devPhone: '' },
+    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30, forgotDays: 7, waReadyTpl: '', waWarrTpl: '', invoiceSeq: 0, devName: '', devPhone: '' },
     devices: [],
     cash: [],
     products: [],
@@ -834,6 +834,7 @@ function normalize(data) {
   };
   out.settings.openingBalance = Number(out.settings.openingBalance) || 0;
   { const w = Number(out.settings.warrantyDays); out.settings.warrantyDays = (isNaN(w) || w < 0) ? 30 : w; }
+  { const f = Number(out.settings.forgotDays); out.settings.forgotDays = (isNaN(f) || f <= 0) ? 7 : Math.round(f); }
   out.devices = out.devices.map((dev) => {
     const o = Object.assign({
       id: uid(), customer: '', phone: '', brand: '', model: '', fault: '',
@@ -1035,6 +1036,28 @@ function deleteDevice(id) {
 
 function inShop() { return DB.devices.filter((d) => d.status !== 'delivered'); }
 function delivered() { return DB.devices.filter((d) => d.status === 'delivered'); }
+
+/* ---------- الأجهزة المنسية ---------- */
+function forgotDays() {
+  const n = Math.round(Number(DB && DB.settings && DB.settings.forgotDays));
+  return n > 0 ? n : 7;
+}
+function forgottenDevices() {
+  const lim = forgotDays();
+  return inShop().filter((d) => daysBetween(d.receivedAt) >= lim)
+    .sort((a, b) => new Date(a.receivedAt) - new Date(b.receivedAt));
+}
+function forgotWaText(dev) {
+  const days = daysBetween(dev.receivedAt);
+  const shop = (DB.settings.shopName || 'السنترال');
+  return 'أهلاً ' + (dev.customer || '') + '، جهازك (' + deviceSummary(dev) + ') مستني استلام في ' + shop +
+    ' من ' + days + ' يوم. لو عايز تستلمه كلمنا. تليفون المحل: ' + (DB.settings.phone || '');
+}
+function forgotWaLink(dev) {
+  const n = waNumber(dev.phone);
+  if (!n) return '';
+  return 'https://wa.me/' + n + '?text=' + encodeURIComponent(forgotWaText(dev));
+}
 
 function countByStatus() {
   const c = { all: inShop().length, waiting: 0, repairing: 0, ready: 0, delivered: delivered().length };
@@ -1367,7 +1390,7 @@ function deviceCard(dev, opts) {
   const st = STATUS[dev.status];
   const remain = remainingOf(dev);
   const days = daysBetween(dev.receivedAt);
-  const late = dev.status !== 'delivered' && days >= 7;
+  const late = dev.status !== 'delivered' && days >= forgotDays();
   const when = dev.status === 'delivered' && dev.deliveredAt
     ? 'اتسلم ' + fmtDate(dev.deliveredAt)
     : (late ? 'متأخر ' + days + ' يوم' : relDays(days)) + ' · ' + fmtTime(dev.receivedAt);
@@ -1436,7 +1459,18 @@ function renderDevices() {
       '</button>'
     : '';
 
-  view.innerHTML = '' + stockAlert +
+  const forgotten = forgottenDevices();
+  const forgotAlert = forgotten.length
+    ? '<button class="alert" data-act="goForgot">' +
+        '<span class="a-ico">🕒</span>' +
+        '<span class="a-txt"><span class="a-title">' + forgotten.length + ' جهاز منسي في المحل</span>' +
+          '<span class="a-sub">أقدمهم ' + esc(forgotten[0].customer || 'بدون اسم') + ' — قعد ' +
+            daysBetween(forgotten[0].receivedAt) + ' يوم · كلمهم واتساب</span></span>' +
+        '<span class="a-go">اعرض ›</span>' +
+      '</button>'
+    : '';
+
+  view.innerHTML = '' + forgotAlert + stockAlert +
     '<div class="hero">' +
       '<div class="label">أجهزة في المحل دلوقتي</div>' +
       '<div class="amount">' + counts.all + ' <small>جهاز</small></div>' +
@@ -1463,6 +1497,31 @@ function renderDevices() {
     }
     return arr.map((d) => deviceCard(d)).join('');
   }
+}
+
+/* ---------- شاشة الأجهزة المنسية ---------- */
+function forgotSheet() {
+  const lim = forgotDays();
+  const list = forgottenDevices();
+  if (!list.length) {
+    openSheet('<h3>مفيش أجهزة منسية</h3>' +
+      '<div class="hint">مفيش جهاز قعد في المحل ' + lim + ' يوم أو أكتر ومتسلمش.</div>' +
+      '<button class="btn ghost block" data-act="close" style="margin-top:10px">إغلاق</button>');
+    return;
+  }
+  const rows = list.map((d) => {
+    const days = daysBetween(d.receivedAt);
+    const link = forgotWaLink(d);
+    return '<div class="wa-row"><div class="wa-who"><b>' + esc(d.customer || 'بدون اسم') + '</b>' +
+      '<span>' + esc(deviceSummary(d)) + ' · ' + STATUS[d.status].label + ' · قعد ' + days + ' يوم</span></div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+      (link ? '<button class="btn sm green" data-act="forgotWa" data-id="' + d.id + '">واتساب</button>' : '') +
+      '<button class="btn sm ghost" data-act="open" data-id="' + d.id + '">فتح</button></div></div>';
+  }).join('');
+  openSheet('<h3>أجهزة منسية (' + list.length + ')</h3>' +
+    '<div class="hint">أي جهاز قعد في المحل ' + lim + ' يوم أو أكتر ومتسلمش. تغيّر المدة من الإعدادات.</div>' +
+    '<div class="card wa-list">' + rows + '</div>' +
+    '<button class="btn ghost block" data-act="close" style="margin-top:10px">إغلاق</button>');
 }
 
 /* ---------- شاشة الفواتح ---------- */
@@ -1619,6 +1678,9 @@ function renderReport() {
       '<div class="field"><label>الضمان الافتراضي (يوم)</label>' +
         '<input id="warrantyInput" type="number" inputmode="numeric" min="0" step="1" value="' + warrantyDaysOf({}) + '">' +
         '<div class="hint">بيتطبق على أي إصلاح مش محدّد له ضمان خاص</div></div>' +
+      '<div class="field"><label>تنبيه الجهاز المنسي بعد (يوم)</label>' +
+        '<input id="forgotInput" type="number" inputmode="numeric" min="1" step="1" value="' + forgotDays() + '">' +
+        '<div class="hint">أي جهاز يقعد في المحل المدة دي أو أكتر ومتسلمش يطلعلك تحذير في الرئيسية</div></div>' +
       '<div class="field"><label>رسالة واتساب: الجهاز جاهز</label>' +
         '<textarea id="waReadyInput" dir="rtl">' + esc(waTemplate('ready')) + '</textarea>' +
         '<div class="hint">بيتبدّل تلقائي: {الاسم} {الجهاز} {المحل}</div></div>' +
@@ -2078,6 +2140,14 @@ document.addEventListener('click', (e) => {
   }
   if (act === 'editOpening') { openingSheet(); return; }
   if (act === 'filter') { state.filter = el.dataset.filter; renderDevices(); return; }
+  if (act === 'goForgot') { forgotSheet(); return; }
+  if (act === 'forgotWa') {
+    const dev = deviceById(el.dataset.id);
+    const url = dev && forgotWaLink(dev);
+    if (!url) { toast('رقم التليفون مش مظبوط'); return; }
+    window.open(url, '_blank');
+    return;
+  }
   if (act === 'goStockLow') { state.tab = 'stock'; stockState.filter = 'low'; stockState.q = ''; render(); return; }
   if (act === 'goArchive') { state.tab = 'archive'; state.qArchive = ''; render(); return; }
   if (act === 'waReady' || act === 'waWarr') {
@@ -2115,6 +2185,7 @@ document.addEventListener('click', (e) => {
     DB.settings.devPhone = inputVal('devPhoneInput');
     DB.settings.openingBalance = inputNum('openingInput');
     DB.settings.warrantyDays = Math.max(0, Math.round(inputNum('warrantyInput')));
+    DB.settings.forgotDays = Math.max(1, Math.round(inputNum('forgotInput')) || 7);
     { const r = inputVal('waReadyInput'), w = inputVal('waWarrInput');
       DB.settings.waReadyTpl = (r === WA_DEFAULT.ready) ? '' : r;
       DB.settings.waWarrTpl = (w === WA_DEFAULT.warr) ? '' : w; }
