@@ -684,7 +684,7 @@ async function verifyLicenseOnline() {
   const now = new Date().toISOString();
   let r;
   try { r = await fbGet('licenses/' + code); } catch (e) { return { offline: true }; }
-  if (r.status === 404) return markProblem('gone');
+  if (r.status === 404) return LICENSE.legacy ? { unknown: true } : markProblem('gone');
   if (!r.ok) return { error: true };
   const lic = r.doc || {};
   if (lic.status && lic.status !== 'active') return markProblem('disabled');
