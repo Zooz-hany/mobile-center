@@ -153,11 +153,13 @@ let busy = false;
 /* بيانات المطوّر الافتراضية: بتتملا لوحدها في أي كود جديد */
 const DEV_DEF = {
   fb: 'https://www.facebook.com/share/1F78jrWEsf/',
-  li: 'https://www.linkedin.com/in/zeyad-hany-842200323?utm_source=share_via&utm_content=profile&utm_medium=member_android'
+  li: 'https://www.linkedin.com/in/zeyad-hany-842200323?utm_source=share_via&utm_content=profile&utm_medium=member_android',
+  bio: 'Eng: Ziad hany'
 };
 try { const d = JSON.parse(localStorage.getItem('mc_dev') || '{}'); if (d.n) $('newDevName').value = d.n; if (d.p) $('newDevPhone').value = d.p; if (d.fb) $('newDevFb').value = d.fb; if (d.li) $('newDevIn').value = d.li; if (d.bio) $('newDevBio').value = d.bio; } catch (e) {}
 if (!$('newDevFb').value) $('newDevFb').value = DEV_DEF.fb;
 if (!$('newDevIn').value) $('newDevIn').value = DEV_DEF.li;
+if (!$('newDevBio').value) $('newDevBio').value = DEV_DEF.bio;
 function genCode() {
   const a = new Uint32Array(12);
   crypto.getRandomValues(a);
