@@ -481,7 +481,6 @@ const LS_LEGACY_PREFIX = 'central_mobiles_v1:';
 const LICENSE_KEY = 'central_license_v2';
 const LICENSE_KEY_V1 = 'central_license_v1';
 const DEVICE_KEY = 'central_device_id';
-const MASTER_CODE = 'MCMASTERZOOZ';
 const FB_KEY = 'AIzaSyADMpO8e0E96ERyrU3mjTZPG2TbItObMXY';
 const FB_BASE = 'https://firestore.googleapis.com/v1/projects/smart-control-737fd/databases/(default)/documents';
 const GRACE_DAYS = 7;
@@ -513,7 +512,6 @@ function deviceId() {
 function normCode(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 function fmtCode(raw) {
   const r = normCode(raw);
-  if (r === MASTER_CODE) return 'MASTER-ZOOZ';
   if (r.length !== 12) return String(raw || '').toUpperCase();
   return 'MC-' + r.slice(0, 4) + '-' + r.slice(4, 8) + '-' + r.slice(8, 12);
 }
@@ -623,9 +621,6 @@ async function fbCreate(coll, id, obj) {
 async function activateCodeOnline(input) {
   const raw = normCode(input);
   if (!raw) return { ok: false, error: 'اكتب كود الترخيص' };
-  if (raw === MASTER_CODE || raw === 'MASTERZOOZ') {
-    return { ok: true, license: { code: 'MASTER-ZOOZ', licenseId: 'MASTER', code12: '', plan: 'master', master: true } };
-  }
   let code = raw;
   if (code.length === 14 && code.slice(0, 2) === 'MC') code = code.slice(2);
   if (code.length !== 12) return { ok: false, error: 'الكود مش صح، اتأكد منه تاني' };
@@ -651,7 +646,9 @@ async function activateCodeOnline(input) {
     const used = Number(lic.devicesCount || 0);
     if (used >= max) return { ok: false, error: MSG_LIMIT };
     try {
-      await fbCreate('activations', actId, { code: code, deviceId: dev, activatedAt: now, lastSeenAt: now });
+      let shop = '';
+      try { shop = String((DB && DB.settings && DB.settings.shopName) || '').slice(0, 80); } catch (e) {}
+      await fbCreate('activations', actId, { code: code, deviceId: dev, activatedAt: now, lastSeenAt: now, shopName: shop });
     } catch (e) {
       const again = await fbGet('activations/' + actId).catch(() => null);
       if (!(again && again.ok)) return { ok: false, error: 'مش عارفين نكمّل التفعيل، جرّب تاني' };
