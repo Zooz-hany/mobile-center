@@ -204,7 +204,7 @@ function render() {
     const expLine = expMs
       ? '<div style="margin-top:2px;font-weight:700;color:' + (isExp ? '#f87171' : (soon ? '#fbbf24' : '#34d399')) + '">'
         + (isExp ? '⛔ انتهى: ' : (soon ? '⚠️ قرب ينتهي: ' : '📅 ينتهي: ')) + fmtDate(expMs)
-        + (isExp ? '' : ' (باقي ' + Math.max(1, Math.ceil(left / 86400000)) + ' يوم)') + '</div>'
+        + (isExp ? '' : ' (باقي ' + (left >= 86400000 ? Math.ceil(left / 86400000) + ' يوم' : (left >= 3600000 ? Math.floor(left / 3600000) + ' ساعة' : Math.max(1, Math.ceil(left / 60000)) + ' دقيقة')) + ')') + '</div>'
       : '<div class="mut" style="margin-top:2px">📅 بدون تاريخ انتهاء</div>';
     const devs = DEVICES[l.id];
     let devHtml = '';
