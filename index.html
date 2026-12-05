@@ -193,7 +193,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 /* ---------- tab bar ---------- */
 .tabbar{
   position:fixed;z-index:34;bottom:0;left:0;right:0;
-  display:grid;grid-template-columns:repeat(5,1fr);
+  display:grid;grid-template-columns:repeat(6,1fr);
   background:rgba(255,255,255,.96);
   backdrop-filter:blur(10px);
   border-top:1px solid var(--line);
@@ -202,7 +202,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .tab{
   position:relative;
   display:flex;flex-direction:column;align-items:center;gap:3px;
-  padding:6px 0 4px;border-radius:12px;color:var(--muted);font-size:10.5px;font-weight:600;
+  padding:6px 0 4px;border-radius:12px;color:var(--muted);font-size:9.5px;font-weight:600;
 }
 .tab.active{color:var(--accent-2);background:rgba(13,148,136,.08)}
 
@@ -388,6 +388,8 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
   .chips{flex-wrap:wrap}
 }
 
+.tab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+
 </style>
 </head>
 <body>
@@ -430,6 +432,10 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
   <button data-tab="outstanding" class="tab">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9.5 8h5M9.5 12h5"/></svg>
     <span>الفاتح</span>
+  </button>
+  <button data-tab="voda" class="tab">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h13l5 5-5 5H3z"/><path d="M8 12h6"/></svg>
+    <span>فودافون كاش</span>
   </button>
   <button data-tab="report" class="tab">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
@@ -552,7 +558,9 @@ function defaultState() {
     devices: [],
     cash: [],
     products: [],
-    moves: []
+    moves: [],
+    wallets: [],
+    transfers: []
   };
 }
 
@@ -578,7 +586,9 @@ function normalize(data) {
     devices: Array.isArray(d.devices) ? d.devices : [],
     cash: Array.isArray(d.cash) ? d.cash : [],
     products: Array.isArray(d.products) ? d.products : [],
-    moves: Array.isArray(d.moves) ? d.moves : []
+    moves: Array.isArray(d.moves) ? d.moves : [],
+    wallets: Array.isArray(d.wallets) ? d.wallets : [],
+    transfers: Array.isArray(d.transfers) ? d.transfers : []
   };
   out.settings.openingBalance = Number(out.settings.openingBalance) || 0;
   out.devices = out.devices.map((dev) => {
@@ -606,6 +616,18 @@ function normalize(data) {
     o.cost = Number(o.cost) || 0;
     o.price = Number(o.price) || 0;
     o.minQty = Number(o.minQty) || 0;
+    return o;
+  });
+  out.wallets = out.wallets.map((w) => {
+    const o = Object.assign({ id: uid(), number: '', name: '', openingBalance: 0, dailyLimit: 30000, createdAt: new Date().toISOString() }, w);
+    o.openingBalance = Number(o.openingBalance) || 0;
+    o.dailyLimit = Number(o.dailyLimit) || 0;
+    return o;
+  });
+  out.transfers = out.transfers.map((t) => {
+    const o = Object.assign({ id: uid(), fromWalletId: null, fromNumber: '', toWalletId: null, toNumber: '', amount: 0, fee: 0, date: todayStr(), ts: new Date().toISOString(), note: '', cashId: null }, t);
+    o.amount = Number(o.amount) || 0;
+    o.fee = Number(o.fee) || 0;
     return o;
   });
   out.moves = out.moves.map((m) => {
@@ -880,6 +902,77 @@ function salesReport(month) {
   const purchases = inMonth.filter((m) => m.type === 'in').reduce((a, m) => a + m.qty * (m.unitCost || 0), 0);
   const units = sales.reduce((a, m) => a + m.qty, 0);
   return { revenue: revenue, cogs: cogs, profit: revenue - cogs, purchases: purchases, units: units, count: sales.length };
+}
+
+
+/* ---------- فودافون كاش ---------- */
+function walletById(id) { return DB.wallets.find((w) => w.id === id) || null; }
+function walletByNumber(num) {
+  const n = String(num || '').replace(/\D/g, '');
+  return DB.wallets.find((w) => String(w.number).replace(/\D/g, '') === n) || null;
+}
+function addWallet(data) {
+  const w = Object.assign({ id: uid(), number: '', name: '', openingBalance: 0, dailyLimit: 30000, createdAt: new Date().toISOString() }, data);
+  w.number = String(w.number || '').replace(/[^0-9+]/g, '');
+  w.openingBalance = Number(w.openingBalance) || 0;
+  w.dailyLimit = Number(w.dailyLimit) || 0;
+  stamp(w);
+  DB.wallets.unshift(w);
+  saveDB();
+  return w;
+}
+function deleteWallet(id) {
+  DB.wallets = DB.wallets.filter((w) => w.id !== id);
+  DB.transfers = DB.transfers.filter((t) => t.fromWalletId !== id && t.toWalletId !== id);
+  saveDB();
+}
+function addTransfer(data) {
+  const t = Object.assign({ id: uid(), fromWalletId: null, fromNumber: '', toWalletId: null, toNumber: '', amount: 0, fee: 0, date: todayStr(), ts: new Date().toISOString(), note: '', cashId: null }, data);
+  t.amount = Number(t.amount) || 0;
+  t.fee = Number(t.fee) || 0;
+  stamp(t);
+  DB.transfers.push(t);
+  saveDB();
+  return t;
+}
+function deleteTransfer(id) {
+  const t = DB.transfers.find((x) => x.id === id);
+  if (t && t.cashId) DB.cash = DB.cash.filter((c) => c.id !== t.cashId);
+  DB.transfers = DB.transfers.filter((x) => x.id !== id);
+  saveDB();
+}
+function walletStats(id) {
+  const list = DB.transfers.filter((t) => t.fromWalletId === id || t.toWalletId === id);
+  const inn = list.filter((t) => t.toWalletId === id).reduce((a, t) => a + t.amount, 0);
+  const out = list.filter((t) => t.fromWalletId === id).reduce((a, t) => a + t.amount, 0);
+  const fees = list.filter((t) => t.fromWalletId === id).reduce((a, t) => a + (Number(t.fee) || 0), 0);
+  const w = walletById(id);
+  const opening = w ? Number(w.openingBalance) || 0 : 0;
+  return {
+    in: inn, out: out, fees: fees, count: list.length,
+    net: inn - out - fees,
+    balance: opening + inn - out - fees,
+    opening: opening
+  };
+}
+function transfersOf(id) {
+  return DB.transfers.filter((t) => t.fromWalletId === id || t.toWalletId === id)
+    .sort((a, b) => new Date(b.ts) - new Date(a.ts));
+}
+function walletTodayOut(id, dateStrVal) {
+  const d = dateStrVal || todayStr();
+  return DB.transfers.filter((t) => t.fromWalletId === id && t.date === d)
+    .reduce((a, t) => a + t.amount + (Number(t.fee) || 0), 0);
+}
+function walletsTotal() {
+  return DB.wallets.reduce((a, w) => a + walletStats(w.id).balance, 0);
+}
+function nearLimitWallets() {
+  return DB.wallets.filter((w) => {
+    const lim = Number(w.dailyLimit) || 0;
+    if (!lim) return false;
+    return walletTodayOut(w.id) >= lim * 0.8;
+  });
 }
 
 /* ===== واجهة تطبيق السنترال ===== */
@@ -1189,6 +1282,7 @@ function render() {
 
   if (state.tab === 'devices') { renderDevices(); fab.classList.remove('hidden'); }
   else if (state.tab === 'stock') { if (window.renderStock) window.renderStock(); fab.classList.remove('hidden'); }
+  else if (state.tab === 'voda') { if (window.renderVoda) window.renderVoda(); fab.classList.remove('hidden'); }
   else if (state.tab === 'outstanding') { renderOutstanding(); fab.classList.add('hidden'); }
   else if (state.tab === 'archive') { renderArchive(); fab.classList.add('hidden'); }
   else if (state.tab === 'cash') { renderCash(); fab.classList.remove('hidden'); }
@@ -1588,6 +1682,7 @@ document.getElementById('tabbar').addEventListener('click', (e) => {
 fab.addEventListener('click', () => {
   if (state.tab === 'cash') cashForm('in');
   else if (state.tab === 'stock') { if (window.productForm) window.productForm(null); }
+  else if (state.tab === 'voda') { if (window.walletForm) window.walletForm(null); }
   else openSheet(deviceForm(null));
 });
 
@@ -1944,6 +2039,343 @@ document.addEventListener('submit', (e) => {
 
 window.renderStock = renderStock;
 window.productForm = productForm;
+
+/* ===== موديول فودافون كاش ===== */
+const vodaState = { q: '' };
+
+function walletLabel(w) {
+  return w.name ? (w.name + ' · ' + w.number) : w.number;
+}
+
+function limitInfo(w) {
+  const lim = Number(w.dailyLimit) || 0;
+  const used = walletTodayOut(w.id);
+  const pct = lim ? Math.min(100, Math.round((used / lim) * 100)) : 0;
+  return { lim: lim, used: used, left: Math.max(0, lim - used), pct: pct, near: lim > 0 && used >= lim * 0.8, over: lim > 0 && used >= lim };
+}
+
+function walletCard(w) {
+  const st = walletStats(w.id);
+  const li = limitInfo(w);
+  return '' +
+  '<div class="item" data-act="wopen" data-id="' + w.id + '">' +
+    '<div class="item-head">' +
+      '<div style="flex:1;min-width:0">' +
+        '<div class="item-title">' + esc(w.name || 'محفظة') + '</div>' +
+        '<div class="item-sub"><span dir="ltr">' + esc(w.number) + '</span><span class="dot">·</span><span>' + st.count + ' حركة</span></div>' +
+      '</div>' +
+      '<span class="badge ' + (li.over ? 'late' : (li.near ? 'repairing' : 'ready')) + '">' +
+        (li.over ? 'وصل الحد' : (li.near ? 'قرب الحد' : 'متاح')) + '</span>' +
+    '</div>' +
+    '<div class="item-foot">' +
+      '<div class="price" style="font-size:19px">' + fmtMoney(st.balance) + ' <small>ج.م</small></div>' +
+      '<div class="meta">اتحول منها اليوم ' + fmtMoney(li.used) + ' / ' + fmtMoney(li.lim) + '</div>' +
+    '</div>' +
+    '<div class="btn-row">' +
+      '<button class="btn sm primary" data-act="trNew" data-from="' + w.id + '">تحويل من الرقم</button>' +
+      '<button class="btn sm ghost" data-act="wopen" data-id="' + w.id + '">تفاصيل</button>' +
+    '</div>' +
+  '</div>';
+}
+
+function transferRow(t) {
+  const fromW = t.fromWalletId ? walletById(t.fromWalletId) : null;
+  const toW = t.toWalletId ? walletById(t.toWalletId) : null;
+  const from = fromW ? fromW.number : (t.fromNumber || 'خارجي');
+  const to = toW ? toW.number : (t.toNumber || 'خارجي');
+  const internal = !!(fromW && toW);
+  const dir = internal ? 'بين المحافظ' : (fromW ? 'خرج من المحفظة' : 'دخل للمحفظة');
+  return '<div class="row" data-act="topen" data-id="' + t.id + '">' +
+    '<div class="ricon ' + (fromW && !internal ? 'out' : 'in') + '">' + (internal ? '⇄' : (fromW ? '↑' : '↓')) + '</div>' +
+    '<div class="rmain">' +
+      '<div class="rtitle"><span dir="ltr">' + esc(from) + '</span> ← <span dir="ltr">' + esc(to) + '</span></div>' +
+      '<div class="rsub">' + dir + ' · ' + fmtDate(t.date) + ' · ' + fmtTime(t.ts) + (t.fee ? ' · عمولة ' + fmtMoney(t.fee) : '') + '</div>' +
+    '</div>' +
+    '<div class="ramt ' + (internal ? '' : (fromW ? 'out' : 'in')) + '">' + fmtMoney(t.amount) + '</div>' +
+  '</div>';
+}
+
+function renderVoda() {
+  const near = nearLimitWallets();
+  const q = vodaState.q.trim().toLowerCase();
+  let list = DB.wallets.slice();
+  if (q) list = list.filter((w) => (String(w.number) + ' ' + String(w.name)).toLowerCase().indexOf(q) !== -1);
+  const todayCount = DB.transfers.filter((t) => t.date === todayStr()).length;
+  const todayIn = DB.transfers.filter((t) => t.date === todayStr() && !t.fromWalletId && t.toWalletId).reduce((a, t) => a + t.amount, 0);
+  const todayOut = DB.transfers.filter((t) => t.date === todayStr() && t.fromWalletId).reduce((a, t) => a + t.amount + (Number(t.fee) || 0), 0);
+  const recent = DB.transfers.slice().sort((a, b) => new Date(b.ts) - new Date(a.ts)).slice(0, 8);
+
+  view.innerHTML = '' +
+    (near.length ? '<button class="alert" data-act="wnear">' +
+      '<span class="a-ico">⚠️</span>' +
+      '<span class="a-txt"><span class="a-title">' + near.length + ' رقم قرب من حد التحويل اليومي</span>' +
+      '<span class="a-sub">' + near.slice(0, 3).map((w) => esc(w.number) + ' (' + fmtMoney(limitInfo(w).used) + ')').join(' · ') + '</span></span>' +
+      '<span class="a-go">اعرض ›</span></button>' : '') +
+    '<div class="hero">' +
+      '<div class="label">إجمالي أرصدة المحافظ</div>' +
+      '<div class="amount">' + fmtMoney(walletsTotal()) + ' <small>ج.م</small></div>' +
+      '<div class="hero-grid">' +
+        '<div><div class="k">دخل المحافظ اليوم</div><div class="v">' + fmtMoney(todayIn) + '</div></div>' +
+        '<div><div class="k">خرج المحافظ اليوم</div><div class="v">' + fmtMoney(todayOut) + '</div></div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="btn-row" style="margin-bottom:14px">' +
+      '<button class="btn primary" data-act="trNew">⇄ تحويل جديد</button>' +
+      '<button class="btn ghost" data-act="wnew">＋ رقم جديد</button>' +
+    '</div>' +
+    '<div class="search"><span class="ico">🔍</span>' +
+      '<input id="qVoda" type="search" placeholder="ابحث برقم المحفظة أو الاسم" value="' + esc(vodaState.q) + '">' +
+    '</div>' +
+    '<div class="section-title"><h2>الأرقام (' + DB.wallets.length + ')</h2><span class="meta">تحويلات اليوم: ' + todayCount + '</span></div>' +
+    '<div id="listVoda">' + (list.length
+      ? list.map(walletCard).join('')
+      : '<div class="empty"><div class="big">📲</div><p>مفيش أرقام. اضغط «رقم جديد» تضيف رقم محفظة.</p></div>') +
+    '</div>' +
+    '<div class="section-title" style="margin-top:16px"><h2>آخر التحويلات</h2></div>' +
+    (recent.length ? recent.map(transferRow).join('')
+      : '<div class="empty"><div class="big">⇄</div><p>مفيش تحويلات لسه.</p></div>');
+}
+
+/* ---------- نماذج ---------- */
+function walletForm(w) {
+  const x = w || {};
+  const isEdit = !!w;
+  openSheet('' +
+    '<h3>' + (isEdit ? 'تعديل الرقم' : 'رقم محفظة جديد') + '</h3>' +
+    '<form data-form="wallet" data-id="' + (x.id || '') + '">' +
+      '<div class="field"><label>رقم المحفظة *</label>' +
+        '<input name="number" type="tel" inputmode="tel" required value="' + esc(x.number) + '" placeholder="010xxxxxxxx" dir="ltr" style="text-align:left"></div>' +
+      '<div class="field"><label>اسم صاحب الرقم (اختياري)</label>' +
+        '<input name="name" type="text" value="' + esc(x.name) + '" placeholder="مثال: المحل"></div>' +
+      '<div class="grid2">' +
+        '<div class="field"><label>رصيد افتتاحي (ج.م)</label>' +
+          '<input name="openingBalance" type="number" inputmode="decimal" step="any" value="' + (Number(x.openingBalance) || 0) + '"></div>' +
+        '<div class="field"><label>حد التحويل اليومي</label>' +
+          '<input name="dailyLimit" type="number" inputmode="decimal" step="any" min="0" value="' + (Number(x.dailyLimit) || 30000) + '"></div>' +
+      '</div>' +
+      '<button class="btn primary block" type="submit">' + (isEdit ? 'حفظ' : 'إضافة الرقم') + '</button>' +
+      '<button class="btn ghost block" type="button" data-act="close" style="margin-top:8px">إلغاء</button>' +
+    '</form>'
+  );
+}
+
+function walletSheet(id) {
+  const w = walletById(id);
+  if (!w) return;
+  const st = walletStats(id);
+  const li = limitInfo(w);
+  const list = transfersOf(id).slice(0, 6);
+  openSheet('' +
+    '<h3>' + esc(w.name || 'محفظة') + ' <span class="badge ' + (li.over ? 'late' : (li.near ? 'repairing' : 'ready')) + '" style="vertical-align:middle">' + esc(w.number) + '</span></h3>' +
+    '<div class="hero" style="margin-bottom:12px">' +
+      '<div class="label">الرصيد التقديري</div>' +
+      '<div class="amount">' + fmtMoney(st.balance) + ' <small>ج.م</small></div>' +
+      '<div class="hero-grid">' +
+        '<div><div class="k">إجمالي الداخل</div><div class="v">' + fmtMoney(st.in) + '</div></div>' +
+        '<div><div class="k">إجمالي الخارج</div><div class="v">' + fmtMoney(st.out + st.fees) + '</div></div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="card flat">' +
+      '<div class="kv"><span class="k">عدد العمليات</span><span class="v">' + st.count + '</span></div>' +
+      '<div class="kv"><span class="k">العمولات المدفوعة</span><span class="v">' + money(st.fees) + '</span></div>' +
+      '<div class="kv"><span class="k">الصافي</span><span class="v">' + money(st.net) + '</span></div>' +
+      '<div class="kv"><span class="k">الرصيد الافتتاحي</span><span class="v">' + money(st.opening) + '</span></div>' +
+      '<div class="kv"><span class="k">اتحول منها اليوم</span><span class="v">' + money(li.used) + ' من ' + money(li.lim) + '</span></div>' +
+      '<div class="kv"><span class="k">المتبقي في حد اليوم</span><span class="v" style="color:' + (li.near ? 'var(--red)' : 'var(--green)') + '">' + money(li.left) + '</span></div>' +
+    '</div>' +
+    '<div class="btn-row"><button class="btn primary" data-act="trNew" data-from="' + w.id + '">تحويل من الرقم</button>' +
+      '<button class="btn ghost" data-act="wedit" data-id="' + w.id + '">تعديل</button></div>' +
+    (list.length ? '<div class="hist">' + list.map((t) => '<div>' + fmtDate(t.date) + ' · ' +
+      (t.fromWalletId === id ? 'خرج ' : 'دخل ') + fmtMoney(t.amount) +
+      (t.fee ? ' (عمولة ' + fmtMoney(t.fee) + ')' : '') + '</div>').join('') + '</div>' : '') +
+    '<div class="btn-row"><button class="btn red" data-act="wdel" data-id="' + w.id + '">حذف الرقم</button></div>' +
+    '<button class="btn ghost block" data-act="close" style="margin-top:8px">إغلاق</button>'
+  );
+}
+
+function transferForm(fromId) {
+  const opts = (sel) => '<option value="">رقم خارجي</option>' +
+    DB.wallets.map((w) => '<option value="' + w.id + '"' + (w.id === sel ? ' selected' : '') + '>' + esc(walletLabel(w)) + '</option>').join('');
+  openSheet('' +
+    '<h3>تحويل جديد</h3>' +
+    '<form data-form="transfer">' +
+      '<div class="field"><label>من رقم</label>' +
+        '<select name="from" id="trFrom">' + opts(fromId || '') + '</select></div>' +
+      '<div class="field" id="trFromExtWrap"><label>رقم المُرسل (لو خارجي)</label>' +
+        '<input name="fromNumber" id="trFromExt" type="tel" dir="ltr" style="text-align:left" placeholder="010xxxxxxxx"></div>' +
+      '<div class="field"><label>إلى رقم</label>' +
+        '<select name="to" id="trTo">' + opts('') + '</select></div>' +
+      '<div class="field" id="trToExtWrap"><label>رقم المستلم (لو خارجي)</label>' +
+        '<input name="toNumber" id="trToExt" type="tel" dir="ltr" style="text-align:left" placeholder="010xxxxxxxx"></div>' +
+      '<div class="grid2">' +
+        '<div class="field"><label>المبلغ (ج.م) *</label><input name="amount" type="number" inputmode="decimal" step="any" min="0" required placeholder="0"></div>' +
+        '<div class="field"><label>العمولة / الخصم</label><input name="fee" type="number" inputmode="decimal" step="any" min="0" value="0"></div>' +
+      '</div>' +
+      '<div class="field"><label>التاريخ</label><input name="date" type="date" value="' + todayStr() + '"></div>' +
+      '<div class="field"><label>ملاحظة</label><input name="note" type="text" placeholder="اختياري"></div>' +
+      '<div id="trCashHint" class="hint" style="margin:4px 2px 12px"></div>' +
+      '<button class="btn primary block" type="submit">تسجيل التحويل</button>' +
+      '<button class="btn ghost block" type="button" data-act="close" style="margin-top:8px">إلغاء</button>' +
+    '</form>'
+  );
+  updateTransferHint();
+}
+
+function updateTransferHint() {
+  const f = document.getElementById('trFrom');
+  const t = document.getElementById('trTo');
+  const hint = document.getElementById('trCashHint');
+  const fw = document.getElementById('trFromExtWrap');
+  const tw = document.getElementById('trToExtWrap');
+  if (!f || !t || !hint) return;
+  if (fw) fw.style.display = f.value ? 'none' : '';
+  if (tw) tw.style.display = t.value ? 'none' : '';
+  if (f.value && t.value) hint.innerHTML = '↔️ تحويل بين محفظتين — مفيش حركة في الخزنة.';
+  else if (f.value) hint.innerHTML = '💰 الفلوس خرجت من المحفظة → <b>تتسجل دخل في الخزنة</b>.';
+  else if (t.value) hint.innerHTML = '💰 الفلوس دخلت المحفظة → <b>تتسجل خرج من الخزنة</b>.';
+  else hint.innerHTML = 'اختار محفظة واحدة على الأقل.';
+}
+
+function transferSheet(id) {
+  const t = DB.transfers.find((x) => x.id === id);
+  if (!t) return;
+  const fromW = t.fromWalletId ? walletById(t.fromWalletId) : null;
+  const toW = t.toWalletId ? walletById(t.toWalletId) : null;
+  openSheet('' +
+    '<h3>تحويل ' + money(t.amount) + '</h3>' +
+    '<div class="card flat">' +
+      '<div class="kv"><span class="k">من</span><span class="v" dir="ltr">' + esc(fromW ? fromW.number : (t.fromNumber || 'خارجي')) + '</span></div>' +
+      '<div class="kv"><span class="k">إلى</span><span class="v" dir="ltr">' + esc(toW ? toW.number : (t.toNumber || 'خارجي')) + '</span></div>' +
+      '<div class="kv"><span class="k">المبلغ</span><span class="v">' + money(t.amount) + '</span></div>' +
+      '<div class="kv"><span class="k">العمولة</span><span class="v">' + money(t.fee) + '</span></div>' +
+      '<div class="kv"><span class="k">التاريخ</span><span class="v">' + fmtDate(t.date) + ' · ' + fmtTime(t.ts) + '</span></div>' +
+      (t.note ? '<div class="kv"><span class="k">ملاحظة</span><span class="v">' + esc(t.note) + '</span></div>' : '') +
+    '</div>' +
+    '<button class="btn red block" data-act="tdel" data-id="' + t.id + '">حذف التحويل</button>' +
+    '<button class="btn ghost block" data-act="close" style="margin-top:8px">إغلاق</button>'
+  );
+}
+
+/* ---------- أحداث ---------- */
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  const id = el.dataset.id;
+  if (act === 'wopen') { walletSheet(id); return; }
+  if (act === 'wnew') { walletForm(null); return; }
+  if (act === 'wedit') { walletForm(walletById(id)); return; }
+  if (act === 'wdel') {
+    const w = walletById(id);
+    if (w && confirm('تحذف الرقم ' + w.number + ' وكل تحويلاته؟')) { deleteWallet(id); closeSheet(); render(); toast('الرقم اتحذف'); }
+    return;
+  }
+  if (act === 'wnear') { state.tab = 'voda'; renderVoda(); return; }
+  if (act === 'trNew') { transferForm(el.dataset.from || ''); return; }
+  if (act === 'topen') { transferSheet(id); return; }
+  if (act === 'tdel') {
+    if (confirm('تحذف التحويل ده؟ (هيتشال من الخزنة كمان)')) { deleteTransfer(id); closeSheet(); render(); toast('اتحذف'); }
+    return;
+  }
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'trFrom' || e.target.id === 'trTo') updateTransferHint();
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'qVoda') {
+    vodaState.q = e.target.value;
+    const q = vodaState.q.trim().toLowerCase();
+    let list = DB.wallets.slice();
+    if (q) list = list.filter((w) => (String(w.number) + ' ' + String(w.name)).toLowerCase().indexOf(q) !== -1);
+    const box = document.getElementById('listVoda');
+    if (box) box.innerHTML = list.length ? list.map(walletCard).join('')
+      : '<div class="empty"><div class="big">📲</div><p>مفيش نتائج</p></div>';
+    return;
+  }
+});
+
+document.addEventListener('submit', (e) => {
+  const form = e.target.closest('form[data-form]');
+  if (!form) return;
+  const kind = form.dataset.form;
+  if (kind !== 'wallet' && kind !== 'transfer') return;
+  e.preventDefault();
+  const fd = new FormData(form);
+  const id = form.dataset.id;
+
+  if (kind === 'wallet') {
+    const data = {
+      number: String(fd.get('number') || '').replace(/[^0-9+]/g, ''),
+      name: String(fd.get('name') || '').trim(),
+      openingBalance: Number(fd.get('openingBalance')) || 0,
+      dailyLimit: Number(fd.get('dailyLimit')) || 0
+    };
+    if (!data.number) { toast('اكتب رقم المحفظة'); return; }
+    const dup = walletByNumber(data.number);
+    if (dup && dup.id !== id) { toast('الرقم ده متسجل قبل كده'); return; }
+    if (id) {
+      const w = walletById(id);
+      Object.assign(w, data);
+      saveDB();
+      toast('اتحفظ');
+    } else {
+      addWallet(data);
+      toast('الرقم اتضاف');
+    }
+    closeSheet(); render();
+    return;
+  }
+
+  if (kind === 'transfer') {
+    const fromId = String(fd.get('from') || '');
+    const toId = String(fd.get('to') || '');
+    const amount = Number(fd.get('amount')) || 0;
+    const fee = Number(fd.get('fee')) || 0;
+    if (amount <= 0) { toast('اكتب مبلغ صحيح'); return; }
+    if (!fromId && !toId) { toast('اختار محفظة واحدة على الأقل'); return; }
+    if (fromId && toId && fromId === toId) { toast('نفس المحفظة في الاتجاهين'); return; }
+
+    if (fromId) {
+      const w = walletById(fromId);
+      const li = limitInfo(w);
+      if (li.lim > 0 && li.used + amount + fee > li.lim) {
+        if (!confirm('التحويل ده هيتعدى حد الرقم اليومي (' + fmtMoney(li.lim) + '). تكمل؟')) return;
+      }
+    }
+
+    const fromNumber = String(fd.get('fromNumber') || '').replace(/[^0-9+]/g, '');
+    const toNumber = String(fd.get('toNumber') || '').replace(/[^0-9+]/g, '');
+    if (!fromId && !fromNumber) { toast('اكتب رقم المُرسل'); return; }
+    if (!toId && !toNumber) { toast('اكتب رقم المستلم'); return; }
+
+    const date = fd.get('date') || todayStr();
+    const note = String(fd.get('note') || '').trim();
+    const t = addTransfer({
+      fromWalletId: fromId || null, fromNumber: fromId ? '' : fromNumber,
+      toWalletId: toId || null, toNumber: toId ? '' : toNumber,
+      amount: amount, fee: fee, date: date, note: note
+    });
+
+    let cashMsg = '';
+    if (fromId && !toId) {
+      const w = walletById(fromId);
+      const c = addCash({ type: 'in', amount: amount, reason: 'فودافون كاش - تحويل من ' + w.number, note: toNumber, date: date });
+      t.cashId = c.id; saveDB(); cashMsg = ' · دخل الخزنة';
+    } else if (toId && !fromId) {
+      const w = walletById(toId);
+      const c = addCash({ type: 'out', amount: amount, reason: 'فودافون كاش - تحويل إلى ' + w.number, note: fromNumber, date: date });
+      t.cashId = c.id; saveDB(); cashMsg = ' · خرج من الخزنة';
+    }
+    closeSheet(); state.tab = 'voda'; render();
+    toast('التحويل اتسجل' + cashMsg);
+    return;
+  }
+});
+
+window.renderVoda = renderVoda;
+window.walletForm = walletForm;
 
 </script>
 </body>
