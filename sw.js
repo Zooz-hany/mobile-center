@@ -1,4 +1,4 @@
-const CACHE = 'central-v6';
+const CACHE = 'central-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -24,7 +24,15 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+  if (req.method !== 'GET') return;
+  if (req.url.indexOf('gstatic.com/firebasejs') > -1) {
+    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+      return res;
+    }).catch(() => hit)));
+    return;
+  }
+  if (!req.url.startsWith(self.location.origin)) return;
   if (req.url.indexOf('/admin') > -1) return;
   e.respondWith(
     caches.match(req).then((hit) => {
