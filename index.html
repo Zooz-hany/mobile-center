@@ -3149,6 +3149,15 @@ function alertsList() {
         title: 'جهاز منسي: ' + (d.customer || ''), sub: deviceSummary(d) + ' · في المحل ' + days + ' يوم' });
     }
   });
+  (DB.products || []).forEach((p) => {
+    if (!p) return;
+    const q = Number(p.qty) || 0;
+    const m = Number(p.minQty) || 0;
+    if (m <= 0) return;
+    if (q <= m) add({ id: 'stock-' + p.id, kind: 'stock', ico: '\u26a0\ufe0f',
+      title: '\u0627\u0644\u0645\u062e\u0632\u0648\u0646 \u0642\u0631\u0651\u0628 \u064a\u062e\u0644\u0635: ' + (p.name || ''),
+      sub: (q <= 0 ? '\u062e\u0644\u0635 \u062e\u0644\u0627\u0635' : ('\u0628\u0627\u0642\u064a ' + q)) + ' \u00b7 \u0627\u0644\u062d\u062f \u0627\u0644\u0623\u062f\u0646\u0649 ' + m });
+  });
   try {
     if (LICENSE && LICENSE.expiresAt) {
       const days = Math.round((new Date(LICENSE.expiresAt).getTime() - today) / day);
