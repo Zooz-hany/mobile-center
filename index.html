@@ -443,6 +443,11 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .devbtn.fb{background:#1877f2}
 .devbtn.li{background:#0a66c2}
 
+/* ---------- صفحة من نحن ---------- */
+.aboutwrap{text-align:center;padding:22px 14px 30px}
+.devav.big{width:104px;height:104px;font-size:44px;margin-bottom:16px}
+.devbio-line{color:#0f766e;font-weight:700;font-size:14px;margin-top:6px}
+
 </style>
 </head>
 <body>
@@ -496,6 +501,10 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
   <button data-tab="profit" class="tab">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 5-7"/><path d="M14 8h4v4"/></svg>
     <span>الأرباح</span>
+  </button>
+  <button data-tab="about" class="tab">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg>
+    <span>من نحن</span>
   </button>
   <button data-tab="report" class="tab">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
@@ -1781,7 +1790,7 @@ function renderReport() {
       '<button class="btn dark block" data-act="saveSettings">حفظ الإعدادات</button>' +
       '<button class="btn red block" style="margin-top:10px" data-act="wipe">مسح كل البيانات</button>' +
       '<div class="hint" style="text-align:center;margin-top:14px">بياناتك محفوظة على الموبايل ده بس. اعمل تصدير نسخة كل فترة.</div>' +
-    '</div>' + devCardHtml();
+    '</div>';
 }
 
 /* ---------- كارت المطوّر ---------- */
@@ -1818,6 +1827,27 @@ function devIcon(kind) {
   if (kind === 'fb') return '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13.6 21v-7.4h2.5l.4-2.9h-2.9V8.9c0-.8.2-1.4 1.4-1.4h1.6V4.9c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.5-4 4.1v2.8H7.7v2.9h2.5V21h3.4z"/></svg>';
   return '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6.9 8.6H4.2V20h2.7V8.6zM5.5 4a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2zM20 13.7c0-3-1.6-4.5-3.8-4.5-1.7 0-2.5.9-2.9 1.6V8.6h-2.7V20h2.7v-6.1c0-1.3.7-2.1 1.8-2.1 1.1 0 1.7.7 1.7 2.1V20H20v-6.3z"/></svg>';
 }
+function renderAbout() {
+  const d = devInfo();
+  const btn = (cls, href, label, kind) =>
+    '<a class="devbtn ' + cls + '" href="' + esc(href) + '" target="_blank" rel="noopener">' + devIcon(kind) + '<span>' + label + '</span></a>';
+  const initial = (d.name || 'م').trim().charAt(0).toUpperCase();
+  const wa = devWaLink(d.phone);
+  view.innerHTML = '<div class="aboutwrap">' +
+    '<div class="devav big">' + esc(initial) + '</div>' +
+    '<h2 class="devname">' + esc(d.name || 'المطوّر') + '</h2>' +
+    (d.bio ? '<div class="devbio-line" dir="ltr">' + esc(d.bio) + '</div>' : '') +
+    '<div class="devrole">تطوير البرنامج</div>' +
+    (d.phone ? '<div class="devphone" dir="ltr">' + esc(d.phone) + '</div>' : '') +
+    '<div class="devbtns">' +
+      (wa ? btn('wa', wa, 'واتساب', 'wa') : '') +
+      (d.fb ? btn('fb', d.fb, 'فيسبوك', 'fb') : '') +
+      (d.li ? btn('li', d.li, 'لينكدإن', 'li') : '') +
+    '</div>' +
+    '<div class="hint" style="margin-top:22px">السنترال · إدارة محلات الموبايلات</div>' +
+  '</div>';
+}
+
 function devPage() {
   const d = devInfo();
   const btn = (cls, href, label, kind) =>
@@ -1827,7 +1857,7 @@ function devPage() {
   openSheet('<div class="devpage">' +
     '<div class="devav">' + esc(initial) + '</div>' +
     '<h2 class="devname">' + esc(d.name || 'المطوّر') + '</h2>' +
-    '<div class="devrole">تطوير وصيانة البرنامج</div>' +
+    '<div class="devrole">تطوير البرنامج</div>' +
     (d.bio ? '<p class="devbio">' + esc(d.bio) + '</p>' : '') +
     (d.phone ? '<div class="devphone" dir="ltr">' + esc(d.phone) + '</div>' : '') +
     '<div class="devbtns">' +
@@ -1862,6 +1892,7 @@ function render() {
   else if (state.tab === 'archive') { renderArchive(); fab.classList.add('hidden'); }
   else if (state.tab === 'cash') { renderCash(); fab.classList.remove('hidden'); }
   else if (state.tab === 'profit') { if (window.renderProfit) window.renderProfit(); fab.classList.add('hidden'); }
+  else if (state.tab === 'about') { renderAbout(); fab.classList.add('hidden'); }
   else { renderReport(); fab.classList.add('hidden'); }
   window.scrollTo(0, 0);
 }
