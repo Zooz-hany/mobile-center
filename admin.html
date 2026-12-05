@@ -197,7 +197,7 @@ function render() {
     let devHtml = '';
     if (devs) {
       devHtml = '<div style="margin-top:10px">'
-        + (devs.length ? devs.map((d) => '<div class="dev"><code>' + (d.deviceId || '') + '</code><span class="mut">' + fmtDate(d.activatedAt) + ' → ' + fmtDate(d.lastSeenAt) + '</span></div>').join('') : '<div class="mut">مفيش أجهزة مفعّلة على الكود ده.</div>')
+        + (devs.length ? devs.map((d) => '<div class="dev"><span><b>' + (d.shopName ? String(d.shopName).replace(/[<>&]/g, '') : 'بدون اسم محل') + '</b><br><code>' + (d.deviceId || '') + '</code></span><span class="mut">' + fmtDate(d.activatedAt) + ' → ' + fmtDate(d.lastSeenAt) + '</span></div>').join('') : '<div class="mut">مفيش أجهزة مفعّلة على الكود ده.</div>')
         + '</div>';
     }
     return '<div class="lic" data-id="' + l.id + '">'
