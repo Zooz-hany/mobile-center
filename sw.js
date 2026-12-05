@@ -1,4 +1,4 @@
-const CACHE = 'central-v3';
+const CACHE = 'central-v4';
 const ASSETS = [
   './',
   './index.html',
