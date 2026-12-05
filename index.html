@@ -194,7 +194,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 /* ---------- tab bar ---------- */
 .tabbar{
   position:fixed;z-index:34;bottom:0;left:0;right:0;
-  display:grid;grid-template-columns:repeat(6,1fr);
+  display:grid;grid-template-columns:repeat(7,1fr);
   background:rgba(255,255,255,.96);
   backdrop-filter:blur(10px);
   border-top:1px solid var(--line);
@@ -203,7 +203,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .tab{
   position:relative;
   display:flex;flex-direction:column;align-items:center;gap:3px;
-  padding:6px 0 4px;border-radius:12px;color:var(--muted);font-size:9.5px;font-weight:600;
+  padding:6px 0 4px;border-radius:12px;color:var(--muted);font-size:9px;font-weight:600;letter-spacing:-.1px;
 }
 .tab.active{color:var(--accent-2);background:rgba(13,148,136,.08)}
 
@@ -436,6 +436,10 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h13l5 5-5 5H3z"/><path d="M8 12h6"/></svg>
     <span>فودافون كاش</span>
   </button>
+  <button data-tab="profit" class="tab">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 5-7"/><path d="M14 8h4v4"/></svg>
+    <span>الأرباح</span>
+  </button>
   <button data-tab="report" class="tab">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
     <span>تقرير</span>
@@ -594,10 +598,11 @@ function normalize(data) {
     const o = Object.assign({
       id: uid(), customer: '', phone: '', brand: '', model: '', fault: '',
       lock: '', accessories: '', price: 0, receivedAt: new Date().toISOString(),
-      status: 'waiting', deliveredAt: null, paid: 0, notes: '', history: []
+      status: 'waiting', deliveredAt: null, paid: 0, partsCost: 0, notes: '', history: []
     }, dev);
     o.price = Number(o.price) || 0;
     o.paid = Number(o.paid) || 0;
+    o.partsCost = Number(o.partsCost) || 0;
     if (!Array.isArray(o.history)) o.history = [];
     if (!STATUS[o.status]) o.status = 'waiting';
     return o;
@@ -722,9 +727,10 @@ function addDevice(data) {
   const dev = Object.assign({
     id: uid(), customer: '', phone: '', brand: '', model: '', fault: '',
     lock: '', accessories: '', price: 0, receivedAt: new Date().toISOString(),
-    status: 'waiting', deliveredAt: null, paid: 0, notes: '', history: []
+    status: 'waiting', deliveredAt: null, paid: 0, partsCost: 0, notes: '', history: []
   }, data);
   dev.price = Number(dev.price) || 0;
+  dev.partsCost = Number(dev.partsCost) || 0;
   dev.history = [{ ts: new Date().toISOString(), text: 'تم استلام الجهاز' }];
   stamp(dev);
   DB.devices.unshift(dev);
@@ -949,8 +955,8 @@ function walletStats(id) {
   const opening = w ? Number(w.openingBalance) || 0 : 0;
   return {
     in: inn, out: out, fees: fees, count: list.length,
-    net: inn - out - fees,
-    balance: opening + inn - out - fees,
+    net: inn - out,
+    balance: opening + inn - out,
     opening: opening
   };
 }
@@ -961,7 +967,7 @@ function transfersOf(id) {
 function walletTodayOut(id, dateStrVal) {
   const d = dateStrVal || todayStr();
   return DB.transfers.filter((t) => t.fromWalletId === id && t.date === d)
-    .reduce((a, t) => a + t.amount + (Number(t.fee) || 0), 0);
+    .reduce((a, t) => a + (Number(t.amount) || 0), 0);
 }
 function walletsTotal() {
   return DB.wallets.reduce((a, w) => a + walletStats(w.id).balance, 0);
@@ -1221,6 +1227,7 @@ function renderReport() {
       '<div class="stat net"><div class="k">الصافي</div><div class="v">' + (t.net < 0 ? '−' : '') + fmtMoney(Math.abs(t.net)) + '</div></div>' +
       '<div class="stat count"><div class="k">رصيد الخزنة</div><div class="v">' + fmtMoney(totalCash()) + '</div></div>' +
     '</div>' +
+    '<button class="btn primary block" data-act="goProfit" style="margin:12px 0 14px">شاشة الأرباح — صيانة + منتجات + عمولات كاش</button>' +
     '<div class="section-title"><h2>مبيعات الشهر</h2></div>' +
     '<div class="card flat">' +
       '<div class="kv"><span class="k">مبيعات (دخل)</span><span class="v" style="color:var(--green)">' + money(monthSales.revenue) + '</span></div>' +
@@ -1285,6 +1292,7 @@ function render() {
   else if (state.tab === 'outstanding') { renderOutstanding(); fab.classList.add('hidden'); }
   else if (state.tab === 'archive') { renderArchive(); fab.classList.add('hidden'); }
   else if (state.tab === 'cash') { renderCash(); fab.classList.remove('hidden'); }
+  else if (state.tab === 'profit') { if (window.renderProfit) window.renderProfit(); fab.classList.add('hidden'); }
   else { renderReport(); fab.classList.add('hidden'); }
   window.scrollTo(0, 0);
 }
@@ -1307,8 +1315,9 @@ function deviceForm(dev) {
     '<div class="field"><label>الملحقات المستلمة</label><input name="accessories" type="text" value="' + esc(d.accessories) + '" placeholder="شاحن، كارت ميموري، غطا..."></div>' +
     '<div class="grid2">' +
       '<div class="field"><label>السعر المتفق (ج.م)</label><input name="price" type="number" inputmode="decimal" step="any" min="0" value="' + (Number(d.price) || '') + '" placeholder="0"></div>' +
-      '<div class="field"><label>تاريخ الاستلام</label><input name="receivedDate" type="date" value="' + todayStr(d.receivedAt || new Date()) + '"></div>' +
+      '<div class="field"><label>تكلفة القطع (اختياري)</label><input name="partsCost" type="number" inputmode="decimal" step="any" min="0" value="' + (Number(d.partsCost) || '') + '" placeholder="0"><div class="hint">ربحك = المتفق − التكلفة</div></div>' +
     '</div>' +
+    '<div class="field"><label>تاريخ الاستلام</label><input name="receivedDate" type="date" value="' + todayStr(d.receivedAt || new Date()) + '"></div>' +
     '<div class="field"><label>ملاحظات</label><textarea name="notes" placeholder="أي ملاحظة">' + esc(d.notes) + '</textarea></div>' +
     '<button class="btn primary block" type="submit">' + (isEdit ? 'حفظ التعديل' : 'تسجيل الجهاز') + '</button>' +
     '<button class="btn ghost block" type="button" data-act="close" style="margin-top:8px">إلغاء</button>' +
@@ -1345,6 +1354,8 @@ function deviceSheet(id) {
       (dev.accessories ? '<div class="kv"><span class="k">الملحقات</span><span class="v">' + esc(dev.accessories) + '</span></div>' : '') +
       (dev.notes ? '<div class="kv"><span class="k">ملاحظات</span><span class="v">' + esc(dev.notes) + '</span></div>' : '') +
       '<div class="kv"><span class="k">السعر المتفق</span><span class="v">' + money(dev.price) + '</span></div>' +
+      '<div class="kv"><span class="k">تكلفة القطع</span><span class="v">' + money(dev.partsCost || 0) + '</span></div>' +
+      '<div class="kv"><span class="k">ربح الصيانة</span><span class="v" style="color:var(--green)">' + money((Number(dev.price) || 0) - (Number(dev.partsCost) || 0)) + '</span></div>' +
       '<div class="kv"><span class="k">المدفوع</span><span class="v" style="color:var(--green)">' + money(dev.paid) + '</span></div>' +
       '<div class="kv"><span class="k">المتبقي (فاتح)</span><span class="v" style="color:' + (remain > 0 ? 'var(--red)' : 'var(--muted)') + '">' + money(remain) + '</span></div>' +
       '<div class="kv"><span class="k">تاريخ الاستلام</span><span class="v">' + fmtDate(dev.receivedAt) + ' · ' + fmtTime(dev.receivedAt) + '</span></div>' +
@@ -1373,7 +1384,7 @@ function deliverSheet(id) {
     '<form data-form="deliver" data-id="' + dev.id + '">' +
       '<div class="field"><label>المبلغ المدفوع (ج.م)</label>' +
         '<input id="deliverAmount" name="amount" type="number" inputmode="decimal" step="any" min="0" value="' + (remain || 0) + '">' +
-        '<div class="hint">السعر المتفق ' + money(dev.price) + ' · المدفوع قبل كده ' + money(dev.paid) + ' · المتبقي ' + money(remain) + '</div></div>' +
+        '<div class="hint">السعر المتفق ' + money(dev.price) + ' · المدفوع قبل كده ' + money(dev.paid) + ' · المتبقي ' + money(remain) + '<br>ربح الصيانة بعد القطع: <b>' + money((Number(dev.price) || 0) - (Number(dev.partsCost) || 0)) + '</b></div></div>' +
       '<label class="check"><input type="checkbox" name="toCash" checked> أضف المبلغ للخزنة</label>' +
       '<button class="btn primary block" type="submit">تأكيد التسليم</button>' +
       '<button class="btn ghost block" type="button" data-act="close" style="margin-top:8px">إلغاء</button>' +
@@ -1504,6 +1515,7 @@ document.addEventListener('click', (e) => {
   if (act === 'goStockLow') { state.tab = 'stock'; stockState.filter = 'low'; stockState.q = ''; render(); return; }
   if (act === 'goArchive') { state.tab = 'archive'; state.qArchive = ''; render(); return; }
   if (act === 'goDevices') { state.tab = 'devices'; render(); return; }
+  if (act === 'goProfit') { state.tab = 'profit'; render(); return; }
   if (act === 'close') { closeSheet(); return; }
   if (act === 'export') { exportBackup(); return; }
   if (act === 'import') { importInput.click(); return; }
@@ -1560,6 +1572,7 @@ document.addEventListener('submit', (e) => {
       lock: String(fd.get('lock') || '').trim(),
       accessories: String(fd.get('accessories') || '').trim(),
       price: Number(fd.get('price')) || 0,
+      partsCost: Number(fd.get('partsCost')) || 0,
       notes: String(fd.get('notes') || '').trim()
     };
     if (!data.customer) { toast('اكتب اسم العميل'); return; }
@@ -1877,7 +1890,7 @@ function productSheet(id) {
     '</div>' +
     (mv.length ? '<div class="hist">' + mv.map((m) => '<div>' + fmtDate(m.date) + ' · ' +
       (m.type === 'in' ? 'توريد +' : 'صرف −') + m.qty +
-      (m.unitPrice ? ' · بيع ' + fmtMoney(m.qty * m.unitPrice) : '') +
+      (m.unitPrice ? ' · بيع ' + fmtMoney(m.qty * m.unitPrice) + ' · تكلفة ' + fmtMoney(m.qty * (m.unitCost || 0)) + ' · ربح ' + fmtMoney(m.qty * m.unitPrice - m.qty * (m.unitCost || 0)) : '') +
       (m.note ? ' · ' + esc(m.note) : '') + '</div>').join('') + '</div>' : '') +
     '<div class="btn-row"><button class="btn green" data-act="sale" data-id="' + pr.id + '">بيع سريع</button>' +
       '<button class="btn primary" data-act="move" data-id="' + pr.id + '" data-type="in">توريد</button></div>' +
@@ -1900,6 +1913,7 @@ function saleSheet(id) {
       '</div>' +
       '<div class="card flat" style="display:flex;justify-content:space-between;align-items:center">' +
         '<span class="k">الإجمالي</span><span id="saleTotal" style="font-weight:800;font-size:20px">' + money(pr.price) + '</span></div>' +
+      '<div class="hint" id="saleProfitHint" style="margin:8px 2px 0;font-weight:700"></div>' +
       '<div class="hint" style="margin:8px 2px 12px">المتاح في المخزن: ' + (Number(pr.qty) || 0) + ' قطعة</div>' +
       '<label class="check"><input type="checkbox" name="toCash" checked> سجّل المبلغ في الخزنة</label>' +
       '<button class="btn primary block" type="submit">تم البيع</button>' +
@@ -1916,6 +1930,15 @@ function updateSaleTotal() {
   if (!q || !p || !t) return;
   const total = (Number(q.value) || 0) * (Number(p.value) || 0);
   t.textContent = money(total);
+  const h = document.getElementById('saleProfitHint');
+  const form = document.querySelector('form[data-form="sale"]');
+  const pr = form ? productById(form.dataset.id) : null;
+  if (h && pr) {
+    const cost = (Number(q.value) || 0) * (Number(pr.cost) || 0);
+    const profit = total - cost;
+    h.textContent = 'التكلفة ' + money(cost) + ' · الربح ' + money(profit);
+    h.style.color = profit >= 0 ? 'var(--green)' : 'var(--red)';
+  }
 }
 
 function moveSheet(id, type) {
@@ -2088,7 +2111,7 @@ function transferRow(t) {
     '<div class="ricon ' + (fromW && !internal ? 'out' : 'in') + '">' + (internal ? '⇄' : (fromW ? '↑' : '↓')) + '</div>' +
     '<div class="rmain">' +
       '<div class="rtitle"><span dir="ltr">' + esc(from) + '</span> ← <span dir="ltr">' + esc(to) + '</span></div>' +
-      '<div class="rsub">' + dir + ' · ' + fmtDate(t.date) + ' · ' + fmtTime(t.ts) + (t.fee ? ' · عمولة ' + fmtMoney(t.fee) : '') + '</div>' +
+      '<div class="rsub">' + dir + ' · ' + fmtDate(t.date) + ' · ' + fmtTime(t.ts) + (t.fee ? ' · عمولة (ربح) ' + fmtMoney(t.fee) : '') + '</div>' +
     '</div>' +
     '<div class="ramt ' + (internal ? '' : (fromW ? 'out' : 'in')) + '">' + fmtMoney(t.amount) + '</div>' +
   '</div>';
@@ -2171,12 +2194,12 @@ function walletSheet(id) {
       '<div class="amount">' + fmtMoney(st.balance) + ' <small>ج.م</small></div>' +
       '<div class="hero-grid">' +
         '<div><div class="k">إجمالي الداخل</div><div class="v">' + fmtMoney(st.in) + '</div></div>' +
-        '<div><div class="k">إجمالي الخارج</div><div class="v">' + fmtMoney(st.out + st.fees) + '</div></div>' +
+        '<div><div class="k">إجمالي الخارج</div><div class="v">' + fmtMoney(st.out) + '</div></div>' +
       '</div>' +
     '</div>' +
     '<div class="card flat">' +
       '<div class="kv"><span class="k">عدد العمليات</span><span class="v">' + st.count + '</span></div>' +
-      '<div class="kv"><span class="k">العمولات المدفوعة</span><span class="v">' + money(st.fees) + '</span></div>' +
+      '<div class="kv"><span class="k">العمولات (كسبك)</span><span class="v" style="color:var(--green)">' + money(st.fees) + '</span></div>' +
       '<div class="kv"><span class="k">الصافي</span><span class="v">' + money(st.net) + '</span></div>' +
       '<div class="kv"><span class="k">الرصيد الافتتاحي</span><span class="v">' + money(st.opening) + '</span></div>' +
       '<div class="kv"><span class="k">اتحول منها اليوم</span><span class="v">' + money(li.used) + ' من ' + money(li.lim) + '</span></div>' +
@@ -2230,8 +2253,8 @@ function updateTransferHint() {
   if (fw) fw.style.display = f.value ? 'none' : '';
   if (tw) tw.style.display = t.value ? 'none' : '';
   if (f.value && t.value) hint.innerHTML = '↔️ تحويل بين محفظتين — مفيش حركة في الخزنة.';
-  else if (f.value) hint.innerHTML = '💰 الفلوس خرجت من المحفظة → <b>تتسجل دخل في الخزنة</b>.';
-  else if (t.value) hint.innerHTML = '💰 الفلوس دخلت المحفظة → <b>تتسجل خرج من الخزنة</b>.';
+  else if (f.value) hint.innerHTML = '💰 الفلوس خرجت من المحفظة → <b>تتسجل دخل في الخزنة</b> (المبلغ + العمولة).';
+  else if (t.value) hint.innerHTML = '💰 الفلوس دخلت المحفظة → <b>تتسجل خرج من الخزنة</b> (المبلغ − العمولة).';
   else hint.innerHTML = 'اختار محفظة واحدة على الأقل.';
 }
 
@@ -2246,7 +2269,7 @@ function transferSheet(id) {
       '<div class="kv"><span class="k">من</span><span class="v" dir="ltr">' + esc(fromW ? fromW.number : (t.fromNumber || 'خارجي')) + '</span></div>' +
       '<div class="kv"><span class="k">إلى</span><span class="v" dir="ltr">' + esc(toW ? toW.number : (t.toNumber || 'خارجي')) + '</span></div>' +
       '<div class="kv"><span class="k">المبلغ</span><span class="v">' + money(t.amount) + '</span></div>' +
-      '<div class="kv"><span class="k">العمولة</span><span class="v">' + money(t.fee) + '</span></div>' +
+      '<div class="kv"><span class="k">العمولة (كسبك)</span><span class="v" style="color:var(--green)">' + money(t.fee) + '</span></div>' +
       '<div class="kv"><span class="k">التاريخ</span><span class="v">' + fmtDate(t.date) + ' · ' + fmtTime(t.ts) + '</span></div>' +
       (t.note ? '<div class="kv"><span class="k">ملاحظة</span><span class="v">' + esc(t.note) + '</span></div>' : '') +
     '</div>' +
@@ -2360,11 +2383,11 @@ document.addEventListener('submit', (e) => {
     let cashMsg = '';
     if (fromId && !toId) {
       const w = walletById(fromId);
-      const c = addCash({ type: 'in', amount: amount, reason: 'فودافون كاش - تحويل من ' + w.number, note: toNumber, date: date });
+      const c = addCash({ type: 'in', amount: amount + fee, reason: 'فودافون كاش - تحويل من ' + w.number, note: toNumber, date: date });
       t.cashId = c.id; saveDB(); cashMsg = ' · دخل الخزنة';
     } else if (toId && !fromId) {
       const w = walletById(toId);
-      const c = addCash({ type: 'out', amount: amount, reason: 'فودافون كاش - تحويل إلى ' + w.number, note: fromNumber, date: date });
+      const c = addCash({ type: 'out', amount: Math.max(0, amount - fee), reason: 'فودافون كاش - تحويل إلى ' + w.number, note: fromNumber, date: date });
       t.cashId = c.id; saveDB(); cashMsg = ' · خرج من الخزنة';
     }
     closeSheet(); state.tab = 'voda'; render();
@@ -2376,6 +2399,158 @@ document.addEventListener('submit', (e) => {
 window.renderVoda = renderVoda;
 window.walletForm = walletForm;
 
+/* ===== موديول الأرباح ===== */
+const profitState = { range: 'today', from: '', to: '' };
+
+function profitRange() {
+  const t = todayStr();
+  if (profitState.range === 'month') {
+    return { from: monthPrefix() + '-01', to: t, label: 'الشهر ده' };
+  }
+  if (profitState.range === 'custom') {
+    const a = profitState.from || t;
+    const b = profitState.to || t;
+    const f = a <= b ? a : b;
+    const to = a <= b ? b : a;
+    return { from: f, to: to, label: 'من ' + fmtDateShort(f) + ' إلى ' + fmtDateShort(to) };
+  }
+  return { from: t, to: t, label: 'النهاردة' };
+}
+
+function inProfitRange(dateStr, r) {
+  const d = String(dateStr || '').slice(0, 10);
+  return !!d && d >= r.from && d <= r.to;
+}
+
+function profitParts(range) {
+  const r = range || profitRange();
+
+  const repairs = DB.devices.filter((d) => d.status === 'delivered' && d.deliveredAt && inProfitRange(todayStr(d.deliveredAt), r));
+  const repairRev = repairs.reduce((a, d) => a + (Number(d.price) || 0), 0);
+  const repairCost = repairs.reduce((a, d) => a + (Number(d.partsCost) || 0), 0);
+
+  const sales = DB.moves.filter((m) => m.type === 'out' && (Number(m.unitPrice) || 0) > 0 && inProfitRange(m.date, r));
+  const salesRev = sales.reduce((a, m) => a + (Number(m.qty) || 0) * (Number(m.unitPrice) || 0), 0);
+  const salesCost = sales.reduce((a, m) => a + (Number(m.qty) || 0) * (Number(m.unitCost) || 0), 0);
+
+  const trs = DB.transfers.filter((t) => (Number(t.fee) || 0) > 0 && inProfitRange(t.date, r) && (t.fromWalletId || t.toWalletId));
+  const vodaFees = trs.reduce((a, t) => a + (Number(t.fee) || 0), 0);
+
+  const repairProfit = repairRev - repairCost;
+  const salesProfit = salesRev - salesCost;
+  return {
+    range: r,
+    repairs: { count: repairs.length, revenue: repairRev, cost: repairCost, profit: repairProfit, list: repairs },
+    sales: { count: sales.length, revenue: salesRev, cost: salesCost, profit: salesProfit, list: sales },
+    voda: { count: trs.length, profit: vodaFees, list: trs },
+    total: repairProfit + salesProfit + vodaFees
+  };
+}
+
+function topProfitProducts(range, limit) {
+  const r = range || profitRange();
+  const map = {};
+  DB.moves.forEach((m) => {
+    if (m.type !== 'out' || (Number(m.unitPrice) || 0) <= 0 || !inProfitRange(m.date, r)) return;
+    const key = m.productId || 'x';
+    if (!map[key]) map[key] = { id: key, units: 0, revenue: 0, cost: 0 };
+    map[key].units += Number(m.qty) || 0;
+    map[key].revenue += (Number(m.qty) || 0) * (Number(m.unitPrice) || 0);
+    map[key].cost += (Number(m.qty) || 0) * (Number(m.unitCost) || 0);
+  });
+  return Object.keys(map).map((k) => {
+    const row = map[k];
+    const pr = productById(k);
+    return { name: pr ? pr.name : 'منتج محذوف', units: row.units, profit: row.revenue - row.cost };
+  }).sort((a, b) => b.profit - a.profit).slice(0, limit || 5);
+}
+
+function profitSourceCard(icon, title, profit, sub) {
+  const pos = profit >= 0;
+  return '<div class="card flat" style="margin-bottom:10px">' +
+    '<div style="display:flex;align-items:center;gap:10px">' +
+      '<div style="width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:0 0 auto;font-size:18px;background:' + (pos ? 'rgba(5,150,105,.12)' : 'rgba(220,38,38,.10)') + '">' + icon + '</div>' +
+      '<div style="flex:1;min-width:0">' +
+        '<div style="font-weight:700;font-size:14.5px">' + title + '</div>' +
+        '<div style="font-size:11.5px;color:var(--muted);margin-top:2px">' + sub + '</div>' +
+      '</div>' +
+      '<div style="text-align:left">' +
+        '<div style="font-size:11px;color:var(--muted)">كسبت منها</div>' +
+        '<div style="font-weight:800;font-size:19px;color:' + (pos ? 'var(--green)' : 'var(--red)') + '">' + (pos ? '' : '−') + fmtMoney(Math.abs(profit)) + '</div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+function renderProfit() {
+  const r = profitRange();
+  const p = profitParts(r);
+  const todayP = profitParts({ from: todayStr(), to: todayStr(), label: 'النهاردة' });
+  const monthP = profitParts({ from: monthPrefix() + '-01', to: todayStr(), label: 'الشهر' });
+  const top = topProfitProducts(r, 5);
+  const salesLog = p.sales.list.slice()
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.ts).localeCompare(String(a.ts)))
+    .slice(0, 8);
+
+  const chips = [['today', 'النهاردة'], ['month', 'الشهر ده'], ['custom', 'مدة مخصصة']]
+    .map(([k, label]) => '<button class="chip ' + (profitState.range === k ? 'active' : '') + '" data-act="prange" data-range="' + k + '">' + label + '</button>').join('');
+
+  view.innerHTML = '' +
+    '<div class="section-title"><h2>الأرباح · ' + esc(r.label) + '</h2></div>' +
+    '<div class="hero">' +
+      '<div class="label">إجمالي الربح · ' + esc(r.label) + '</div>' +
+      '<div class="amount">' + (p.total < 0 ? '−' : '') + fmtMoney(Math.abs(p.total)) + ' <small>ج.م</small></div>' +
+      '<div class="hero-grid">' +
+        '<div><div class="k">النهاردة</div><div class="v">' + fmtMoney(todayP.total) + '</div></div>' +
+        '<div><div class="k">الشهر ده</div><div class="v">' + fmtMoney(monthP.total) + '</div></div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="chips">' + chips + '</div>' +
+    (profitState.range === 'custom'
+      ? '<div class="card flat" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">' +
+          '<div class="field" style="flex:1;min-width:120px;margin:0"><label>من</label><input id="pFrom" type="date" value="' + esc(profitState.from || r.from) + '"></div>' +
+          '<div class="field" style="flex:1;min-width:120px;margin:0"><label>إلى</label><input id="pTo" type="date" value="' + esc(profitState.to || r.to) + '"></div>' +
+          '<button class="btn primary sm" data-act="papply" style="height:40px">اعرض</button>' +
+        '</div>'
+      : '') +
+    '<div class="section-title" style="margin-top:14px"><h2>مصادر الربح</h2></div>' +
+    profitSourceCard('🛠️', 'الصيانة', p.repairs.profit, p.repairs.count + ' جهاز مسلّم · متفق ' + fmtMoney(p.repairs.revenue) + ' · قطع ' + fmtMoney(p.repairs.cost)) +
+    profitSourceCard('📦', 'بيع المنتجات', p.sales.profit, p.sales.count + ' بيعة · مبيعات ' + fmtMoney(p.sales.revenue) + ' · تكلفة ' + fmtMoney(p.sales.cost)) +
+    profitSourceCard('⇄', 'عمولات فودافون كاش', p.voda.profit, p.voda.count + ' تحويل · إجمالي العمولات ' + fmtMoney(p.voda.profit)) +
+    '<div class="section-title" style="margin-top:14px"><h2>أعلى 5 منتجات مكسبة</h2></div>' +
+    (top.length
+      ? '<div class="card flat">' + top.map((t, i) => '<div class="kv"><span class="k">' + (i + 1) + '. ' + esc(t.name) + ' <span style="color:var(--muted)">(' + t.units + ' قطعة)</span></span><span class="v" style="color:var(--green)">' + money(t.profit) + '</span></div>').join('') + '</div>'
+      : '<div class="empty"><div class="big">📦</div><p>مفيش مبيعات منتجات في المدة دي</p></div>') +
+    '<div class="section-title" style="margin-top:14px"><h2>سجل البيعات</h2></div>' +
+    (salesLog.length
+      ? '<div class="card flat">' + salesLog.map((m) => {
+          const pr = productById(m.productId);
+          const rev = (Number(m.qty) || 0) * (Number(m.unitPrice) || 0);
+          const cost = (Number(m.qty) || 0) * (Number(m.unitCost) || 0);
+          return '<div class="kv"><span class="k">' + esc(pr ? pr.name : 'منتج محذوف') +
+            ' <span style="color:var(--muted)">' + m.qty + ' × ' + fmtMoney(m.unitPrice) + '</span></span>' +
+            '<span class="v">تكلفة ' + fmtMoney(cost) + ' · <b style="color:var(--green)">ربح ' + fmtMoney(rev - cost) + '</b></span></div>';
+        }).join('') + '</div>'
+      : '<div class="empty"><div class="big">🧾</div><p>مفيش بيعات في المدة دي</p></div>');
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  if (el.dataset.act === 'prange') { profitState.range = el.dataset.range; renderProfit(); return; }
+  if (el.dataset.act === 'papply') {
+    const f = document.getElementById('pFrom');
+    const t = document.getElementById('pTo');
+    profitState.from = f ? f.value : '';
+    profitState.to = t ? t.value : '';
+    profitState.range = 'custom';
+    renderProfit();
+    return;
+  }
+});
+
+window.renderProfit = renderProfit;
+
 </script>
 </body>
-  </html>
+                                            </html>
