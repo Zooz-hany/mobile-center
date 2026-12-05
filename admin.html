@@ -91,7 +91,7 @@ input:focus,select:focus{outline:2px solid rgba(47,124,246,.35);border-color:var
         <div><label>عدد الأيام (لو مدة تانية)</label><input id="newDays" type="number" min="0.0001" step="any" value="" dir="ltr" placeholder="مثال: 45"></div>
       </div>
       <div class="row">
-        <div><label>اسم المطوّر (يظهر عند العميل)</label><input id="newDevName" type="text" placeholder="زوز هاني"></div>
+        <div><label>اسم المطوّر (يظهر عند العميل)</label><input id="newDevName" type="text" placeholder="زياد هاني"></div>
         <div><label>واتساب المطوّر</label><input id="newDevPhone" type="tel" dir="ltr" placeholder="01xxxxxxxxx"></div>
       </div>
       <div class="row">
@@ -152,11 +152,15 @@ let busy = false;
 
 /* بيانات المطوّر الافتراضية: بتتملا لوحدها في أي كود جديد */
 const DEV_DEF = {
+  n: 'زياد هاني',
+  p: '01033186744',
   fb: 'https://www.facebook.com/share/1F78jrWEsf/',
   li: 'https://www.linkedin.com/in/zeyad-hany-842200323?utm_source=share_via&utm_content=profile&utm_medium=member_android',
   bio: 'Eng: Ziad hany'
 };
 try { const d = JSON.parse(localStorage.getItem('mc_dev') || '{}'); if (d.n) $('newDevName').value = d.n; if (d.p) $('newDevPhone').value = d.p; if (d.fb) $('newDevFb').value = d.fb; if (d.li) $('newDevIn').value = d.li; if (d.bio) $('newDevBio').value = d.bio; } catch (e) {}
+if (!$('newDevName').value) $('newDevName').value = DEV_DEF.n;
+if (!$('newDevPhone').value) $('newDevPhone').value = DEV_DEF.p;
 if (!$('newDevFb').value) $('newDevFb').value = DEV_DEF.fb;
 if (!$('newDevIn').value) $('newDevIn').value = DEV_DEF.li;
 if (!$('newDevBio').value) $('newDevBio').value = DEV_DEF.bio;
