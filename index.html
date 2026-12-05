@@ -691,7 +691,7 @@ async function activateCodeOnline(input) {
 
   if (!already) {
     const max = Number(lic.maxDevices || 1);
-    const used = Number(lic.devicesCount || 0);
+    const used = Array.isArray(lic.devices) ? lic.devices.length : Number(lic.devicesCount || 0);
     if (used >= max) { logReject(code, 'limit'); return { ok: false, error: MSG_LIMIT }; }
     try {
       let shop = '';
@@ -701,7 +701,7 @@ async function activateCodeOnline(input) {
       const again = await fbGet('activations/' + actId).catch(() => null);
       if (!(again && again.ok)) return { ok: false, error: 'مش عارفين نكمّل التفعيل، جرّب تاني' };
     }
-    try { await fbPatch('licenses/' + code, { devicesCount: used + 1 }, ['devicesCount']); } catch (e) {}
+    /* العدّاد بيتحسب من مصفوفة devices وبيتكتب في معاملة التسجيل (cloud.js) */
   } else {
     fbPatch('activations/' + actId, { lastSeenAt: now }, ['lastSeenAt']).catch(() => {});
   }
@@ -3252,10 +3252,9 @@ async function cloudRegisterDevice() {
       const devs = Array.isArray(d.devices) ? d.devices.slice() : [];
       if (devs.indexOf(Cloud.uid) > -1) return;
       if (d.status && d.status !== 'active') throw new Error('disabled');
-      const count = Number(d.devicesCount) || 0;
-      if (count > Number(d.maxDevices || 0)) throw new Error('limit');
+      if (devs.length >= Number(d.maxDevices || 1)) throw new Error('limit');
       devs.push(Cloud.uid);
-      tx.update(ref, { devices: devs });
+      tx.update(ref, { devices: devs, devicesCount: devs.length });
     });
     Cloud.regError = null;
   } catch (e) {
