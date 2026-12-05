@@ -1551,6 +1551,7 @@ function renderDevices() {
 
   const lowProducts = lowStockProducts();
   const outProducts = lowProducts.filter((p) => (Number(p.qty) || 0) <= 0);
+  const alertsBox = alertsCard();
   const stockAlert = lowProducts.length
     ? '<button class="alert" data-act="goStockLow">' +
         '<span class="a-ico">⚠️</span>' +
@@ -1572,7 +1573,7 @@ function renderDevices() {
       '</button>'
     : '';
 
-  view.innerHTML = '' + forgotAlert + stockAlert +
+  view.innerHTML = alertsBox + forgotAlert + stockAlert +
     '<div class="hero">' +
       '<div class="label">أجهزة في المحل دلوقتي</div>' +
       '<div class="amount">' + counts.all + ' <small>جهاز</small></div>' +
@@ -1793,7 +1794,14 @@ function renderReport() {
         '<input id="devNameInput" type="text" value="' + esc(DB.settings.devName || '') + '" placeholder="الاسم"></div>' +
       '<div class="field"><label>واتساب المطوّر (اختياري)</label>' +
         '<input id="devPhoneInput" type="tel" inputmode="tel" dir="ltr" value="' + esc(DB.settings.devPhone || '') + '" placeholder="01xxxxxxxxx"></div>' +
-      '<button class="btn dark block" data-act="saveSettings">حفظ الإعدادات</button>' +
+      '<div class="section-title" style="margin-top:18px"><h2>الإشعارات</h2></div>' +
+    '<div class="card">' +
+      '<div class="hint">تشغيل الإشعارات بيخليك تعرف بالضمان اللي قرب يخلص، والقسط المستحق، والجهاز المنسي، من غير ما تفتح التطبيق.</div>' +
+      '<div class="kv" style="margin-top:10px"><span class="k">حالة الإشعارات</span><span class="v">' + esc(notifStateLabel()) + '</span></div>' +
+      '<button class="btn primary block" style="margin-top:10px" data-act="pushOn">🔔 تشغيل الإشعارات على الجهاز ده</button>' +
+      '<button class="btn ghost block" style="margin-top:8px" data-act="pushTest">إشعار تجريبي</button>' +
+    '</div>' +
+    '<button class="btn dark block" data-act="saveSettings">حفظ الإعدادات</button>' +
       '<button class="btn red block" style="margin-top:10px" data-act="wipe">مسح كل البيانات</button>' +
       '<div class="hint" style="text-align:center;margin-top:14px">بياناتك محفوظة على الموبايل ده بس. اعمل تصدير نسخة كل فترة.</div>' +
     '</div>';
@@ -1901,6 +1909,7 @@ function render() {
   else if (state.tab === 'about') { renderAbout(); fab.classList.add('hidden'); }
   else { renderReport(); fab.classList.add('hidden'); }
   window.scrollTo(0, 0);
+  setTimeout(function () { try { notifTick(); } catch (e) {} }, 900);
 }
 
 /* ---------- نماذج ---------- */
@@ -2517,6 +2526,8 @@ document.addEventListener('click', (e) => {
   if (act === 'invWa') { invoiceWhatsApp(el.dataset.id); return; }
   if (act === 'devPage') { devPage(); return; }
   if (act === 'plan') { planSheet(el.dataset.id); return; }
+  if (act === 'pushOn') { notifEnable(); return; }
+  if (act === 'pushTest') { notifTest(); return; }
   if (act === 'planPay') { paySheet(el.dataset.id, el.dataset.amt); return; }
   if (act === 'planRemind') {
     const dev = deviceById(el.dataset.id);
@@ -2924,6 +2935,132 @@ function devLogoSvg(px){
     '<circle cx="70.8" cy="59.3" r="5.2" fill="#34D399"/>'+
   '</svg>';
 }
+
+/* ---------- الإشعارات (FCM web push) ---------- */
+const VAPID_PUB = 'BORHui3rihulBN1RClAUZlVU7Q4sD1nJdSf30h8JIBydDDh5u_YCRLVX6vdbuKqvTZ39lZfrAdmIKpEyjbMUV0';
+function pushToken() { try { return localStorage.getItem('mc_pushtoken') || ''; } catch (e) { return ''; } }
+function notifStateLabel() {
+  if (!('Notification' in window)) return 'الجهاز ده مش بيدعم الإشعارات';
+  if (Notification.permission === 'denied') return 'مرفوضة من إعدادات المتصفح';
+  if (Notification.permission !== 'granted') return 'مقفولة — دوس تشغيل';
+  return pushToken() ? 'مفعّلة على الجهاز ده' : 'مسموح بس مش مسجّلة — دوس تشغيل';
+}
+async function notifEnable() {
+  try {
+    if (!('Notification' in window)) { toast('الجهاز ده مش بيدعم الإشعارات'); return; }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('لازم توافق على الإشعارات'); return; }
+    await cloudLoadSdk();
+    if (!(window.firebase && window.firebase.messaging)) await cloudLoadScript(SDK_BASE + 'firebase-messaging-compat.js');
+    if (!(window.firebase && window.firebase.messaging)) { toast('مش عارفين نحمّل الإشعارات'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const msg = firebase.messaging();
+    try { msg.useServiceWorker(reg); } catch (e) {}
+    const tok = await msg.getToken({ vapidKey: VAPID_PUB });
+    if (!tok) { toast('مش عارفين نسجّل الإشعارات على الجهاز'); return; }
+    try { localStorage.setItem('mc_pushtoken', tok); } catch (e) {}
+    await pushSaveToken(tok);
+    toast('الإشعارات اتشغلت');
+    render();
+  } catch (e) {
+    toast('حصلت مشكلة في تشغيل الإشعارات');
+  }
+}
+async function pushSaveToken(tok) {
+  try {
+    if (!Cloud || !Cloud.db || !Cloud.code) return false;
+    await Cloud.db.collection('shops').doc(Cloud.code).collection('pushtokens').doc(tok).set({
+      token: tok, uid: Cloud.uid || '', ua: (navigator.userAgent || '').slice(0, 180),
+      at: new Date().toISOString(), shop: DB.settings.shopName || ''
+    });
+    return true;
+  } catch (e) { return false; }
+}
+async function notifTest() {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') { notifEnable(); return; }
+    const reg = await navigator.serviceWorker.ready;
+    reg.showNotification('Z-PRO', { body: 'الإشعارات شغالة على الجهاز ده.', icon: 'icon-192.png', dir: 'rtl', lang: 'ar' });
+    toast('بعتناه');
+  } catch (e) { toast('مش عارفين نبعت الإشعار'); }
+}
+
+/* ---------- التنبيهات ---------- */
+function alertsList() {
+  const out = [];
+  const now = new Date();
+  const day = 86400000;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const add = (o) => out.push(o);
+  (DB.devices || []).forEach((d) => {
+    if (!d) return;
+    const we = warrantyEndOf(d);
+    if (we && d.deliveredAt) {
+      const t = new Date(we).getTime();
+      const days = Math.round((t - today) / day);
+      if (days >= 0 && days <= 7) add({ id: 'warr-' + d.id, kind: 'warranty', ico: '🛡️',
+        title: 'ضمان قرب يخلص: ' + (d.customer || ''), sub: deviceSummary(d) + ' · باقي ' + days + ' يوم' });
+    }
+    const pl = planOf(d);
+    if (pl && pl.next && pl.next.due) {
+      const days = Math.round((new Date(pl.next.due).getTime() - today) / day);
+      if (days <= 3) add({ id: 'inst-' + d.id + '-' + pl.next.n, kind: 'plan', ico: '📅',
+        title: (days < 0 ? 'قسط متأخر: ' : 'قسط مستحق: ') + (d.customer || ''),
+        sub: 'قسط ' + pl.next.n + ' من ' + pl.count + ' · ' + money(pl.next.amount) + ' ج.م' + (days < 0 ? ' · متأخر ' + (-days) + ' يوم' : (days === 0 ? ' · النهاردة' : ' · بعد ' + days + ' يوم')) });
+    }
+    if (!d.deliveredAt) {
+      const days = Math.floor((today - new Date(d.receivedAt || 0).getTime()) / day);
+      if (days >= forgotDays()) add({ id: 'forgot-' + d.id, kind: 'forgot', ico: '📲',
+        title: 'جهاز منسي: ' + (d.customer || ''), sub: deviceSummary(d) + ' · في المحل ' + days + ' يوم' });
+    }
+  });
+  try {
+    if (LICENSE && LICENSE.expiresAt) {
+      const days = Math.round((new Date(LICENSE.expiresAt).getTime() - today) / day);
+      if (days >= 0 && days <= 14) add({ id: 'lic', kind: 'license', ico: '🔑',
+        title: 'الترخيص قرب ينتهي', sub: 'باقي ' + days + ' يوم — جدد الاشتراك' });
+    }
+  } catch (e) {}
+  return out;
+}
+function alertsSeen() { try { return JSON.parse(localStorage.getItem('mc_alerts_seen') || '{}'); } catch (e) { return {}; } }
+function alertsMarkSeen(list) {
+  const seen = alertsSeen();
+  const stamp = todayStr();
+  list.forEach((a) => { seen[a.id] = stamp; });
+  try { localStorage.setItem('mc_alerts_seen', JSON.stringify(seen)); } catch (e) {}
+}
+async function notifTick(force) {
+  try {
+    const list = alertsList();
+    if (!list.length) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const seen = alertsSeen();
+    const stamp = todayStr();
+    const fresh = list.filter((a) => seen[a.id] !== stamp);
+    if (!fresh.length) return;
+    const reg = await navigator.serviceWorker.ready;
+    for (const a of fresh.slice(0, 3)) {
+      try {
+        await reg.showNotification(a.title, { body: a.sub, icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'ar', tag: a.id, data: { url: './' } });
+      } catch (e) {}
+    }
+    alertsMarkSeen(fresh);
+  } catch (e) {}
+}
+function alertsCard() {
+  const list = alertsList();
+  if (!list.length) return '';
+  const items = list.slice(0, 4).map((a) =>
+    '<div class="kv"><span class="k">' + a.ico + ' ' + esc(a.title) + '</span><span class="v" style="font-size:12px">' + esc(a.sub) + '</span></div>'
+  ).join('');
+  return '<div class="card" style="border:1px solid #fde68a;background:#fffbeb">' +
+    '<div class="kv"><span class="k" style="font-weight:800">🔔 التنبيهات <span style="background:#f59e0b;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px">' + list.length + '</span></span>' +
+    '<span class="v"></span></div>' + items +
+    '<button class="btn ghost block" style="margin-top:8px" data-act="pushOn">تشغيل الإشعارات على الموبايل</button></div>';
+}
+setInterval(function () { try { notifTick(); } catch (e) {} }, 6 * 3600 * 1000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) { try { notifTick(); } catch (e) {} } });
 
 /* ===== موديول المخزن ===== */
 const stockState = { q: '', filter: 'all' };
