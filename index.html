@@ -391,6 +391,13 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 
 .tab span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 
+/* ---------- شريط حالة المزامنة ---------- */
+.syncbar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:10px;justify-content:space-between;
+  background:#7f1d1d;color:#fff;padding:10px 14px;font-size:13px;line-height:1.7;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.syncbar.hidden{display:none}
+.syncbar span{flex:1}
+.syncbar .btn.sm{background:#fff;color:#7f1d1d;border:0;flex:0 0 auto;font-weight:700}
+
 </style>
 </head>
 <body>
@@ -407,6 +414,11 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
   </div>
   <button class="icon-btn quick-btn" id="btnQuick" aria-label="إجراءات سريعة">إجراءات</button>
 </header>
+
+<div id="syncBar" class="syncbar hidden" role="status">
+  <span id="syncTxt"></span>
+  <button id="syncRetry" class="btn sm" type="button">حاول تاني</button>
+</div>
 
 <main id="view" class="view"></main>
 
@@ -1442,6 +1454,7 @@ function renderReport() {
 
 /* ---------- الرسم العام ---------- */
 function render() {
+  try { syncState(); } catch (e) {}
   if (LICENSE && LICENSE.problemSince) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); return; }
   const counts = countByStatus();
   document.getElementById('shopName').textContent = DB.settings.shopName || 'السنترال';
@@ -1937,6 +1950,34 @@ function hideLock() {
   document.getElementById('tabbar').classList.remove('hidden');
 }
 
+/* ---------- حالة المزامنة ---------- */
+function syncState() {
+  const bar = document.getElementById('syncBar');
+  const txt = document.getElementById('syncTxt');
+  const sub = document.getElementById('topSub');
+  if (!bar || !txt) return;
+  const c = (typeof Cloud !== 'undefined') ? Cloud : null;
+  let msg = '';
+  if (c && c.syncError) {
+    msg = 'المزامنة متوقفة دلوقتي. بياناتك اللي على السيرفر زي ما هي ومفيش حاجة اتمسحت. متسجلش حاجات جديدة لحد ما ترجع، وبعدين دوس "حاول تاني".';
+  } else if (navigator.onLine === false) {
+    msg = 'مفيش نت. الشغل شغال على الجهاز وهيتزامن أول ما النت يرجع.';
+  }
+  if (msg) { txt.textContent = msg; bar.classList.remove('hidden'); }
+  else { bar.classList.add('hidden'); }
+  if (sub && c && c.syncError) { sub.textContent = 'المزامنة متوقفة'; }
+}
+function syncRetry() {
+  try {
+    if (typeof Cloud !== 'undefined') {
+      Cloud.ready = false; Cloud.starting = false; Cloud.syncError = null;
+      if (Cloud.licenseUnsub) { Cloud.licenseUnsub(); Cloud.licenseUnsub = null; }
+    }
+  } catch (e) {}
+  try { if (typeof LICENSE !== 'undefined' && LICENSE && LICENSE.code12 && typeof Cloud !== 'undefined') Cloud.start(LICENSE.code12); } catch (e) {}
+  setTimeout(syncState, 1500);
+}
+
 /* ---------- بدء التشغيل ---------- */
 function wipeView() {
   const v = document.getElementById('view');
@@ -1966,6 +2007,13 @@ if (isLicensed()) {
   window.addEventListener('online', recheck);
   setInterval(recheck, 6 * 60 * 60 * 1000);
 }
+window.addEventListener('online', syncState);
+window.addEventListener('offline', syncState);
+try {
+  const rb = document.getElementById('syncRetry');
+  if (rb) rb.addEventListener('click', syncRetry);
+} catch (e) {}
+
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
@@ -2823,7 +2871,9 @@ Cloud.start = async function (code) {
     Cloud.db = firebase.firestore(window.__fbApp);
     try { await Cloud.db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
     Cloud.ready = true;
+    Cloud.syncError = null;
     Cloud.last = cloudSnap();
+    try { if (typeof syncState === 'function') syncState(); } catch (e) {}
     await cloudRegisterDevice();
     if (Cloud.regError === 'revoked') {
       Cloud.starting = false;
@@ -2841,6 +2891,7 @@ Cloud.start = async function (code) {
   } catch (err) {
     Cloud.starting = false;
     Cloud.syncError = (err && err.message) || 'fail';
+    try { if (typeof syncState === 'function') syncState(); } catch (e) {}
     setTimeout(function () { Cloud.start(Cloud.code); }, 20000);
   }
 };
