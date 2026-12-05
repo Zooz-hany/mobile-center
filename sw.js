@@ -1,4 +1,4 @@
-const CACHE = 'central-v8';
+const CACHE = 'central-v9';
 const ASSETS = [
   './',
   './index.html',
@@ -33,7 +33,12 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (!req.url.startsWith(self.location.origin)) return;
-  if (req.url.indexOf('/admin') > -1) return;
+  /* لوحة التحكم: نت أول بأمر، من غير كاش المتصفح، عشان أي تحديث يبان من أول زيارة */
+  if (req.url.indexOf('/admin') > -1) {
+    e.respondWith(fetch(req, { cache: 'no-store' }).catch(() => caches.match(req)));
+    return;
+  }
+  /* صفحات التطبيق: النت الأول عشان أي تحديث ينزل من أول فتحة */
   if (req.mode === 'navigate' || req.url.indexOf('index.html') > -1 || req.url.replace(/\?.*$/, '').slice(-1) === '/') {
     e.respondWith(
       fetch(req).then((res) => {
