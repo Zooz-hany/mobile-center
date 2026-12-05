@@ -2805,7 +2805,7 @@ Cloud.start = async function (code) {
     const ok = await cloudLoadSdk();
     if (!ok) throw new Error('sdk');
     if (!window.__fbApp) {
-      window.__fbApp = firebase.initializeApp(FB_CONFIG);
+      window.__fbApp = firebase.initializeApp(FB_CONFIG, 'shopdata');
     }
     const auth = firebase.auth(window.__fbApp);
     try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
