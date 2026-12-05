@@ -605,22 +605,29 @@ const GRACE_DAYS = 7;
 const GRACE_MS = GRACE_DAYS * 86400000;
 const MSG_LIMIT = 'الكود ده وصل الحد الأقصى من الأجهزة، كلم صاحب البرنامج';
 
-/* نقل بيانات النسخ القديمة (كان مفتاحها مربوط بكود الترخيص) لمفتاح ثابت */
-function migrateDataKey() {
+/* كل كود ترخيص له مفتاح تخزين لوحده: central_mobiles_v1:<code12> */
+function licCode12() {
   try {
-    if (localStorage.getItem(LS_KEY)) return;
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.indexOf(LS_LEGACY_PREFIX) === 0) {
-        const v = localStorage.getItem(k);
-        if (v) { localStorage.setItem(LS_KEY, v); return; }
-      }
-    }
+    if (typeof LICENSE === 'undefined' || !LICENSE) return '';
+    return normCode(LICENSE.code12 || LICENSE.code || '').slice(-12);
+  } catch (e) { return ''; }
+}
+/* ترحيل النسخ القديمة اللي كانت بتخزن كل المحلات على مفتاح واحد:
+   البيانات دي بترتبط بأول كود يتفتح بعد التحديث، وبعدها المفتاح القديم بيتشال */
+function migrateGlobalToCode() {
+  try {
+    const c = licCode12();
+    if (!c) return;
+    const legacy = localStorage.getItem(LS_KEY);
+    if (!legacy) return;
+    const target = LS_LEGACY_PREFIX + c;
+    if (!localStorage.getItem(target)) localStorage.setItem(target, legacy);
+    localStorage.removeItem(LS_KEY);
   } catch (e) {}
 }
-migrateDataKey();
 
 let LICENSE = loadLicense();
+migrateGlobalToCode();
 
 function deviceId() {
   let id = localStorage.getItem(DEVICE_KEY);
@@ -672,6 +679,7 @@ function activateLicense(lic) {
   }, lic);
   localStorage.setItem(LICENSE_KEY, JSON.stringify(full));
   LICENSE = full;
+  migrateGlobalToCode();
   return full;
 }
 function clearLicense() {
@@ -689,7 +697,10 @@ function licenseGraceDaysLeft() {
   const left = GRACE_MS - (Date.now() - new Date(LICENSE.problemSince).getTime());
   return Math.max(0, Math.ceil(left / 86400000));
 }
-function dataKey() { return LS_KEY; }
+function dataKey() {
+  const c = licCode12();
+  return c ? (LS_LEGACY_PREFIX + c) : (LS_KEY + ':locked');
+}
 function stamp(o) { o.licenseId = LICENSE ? LICENSE.licenseId : null; return o; }
 
 /* ---------- فايرستور عبر REST (من غير مكتبات) ---------- */
@@ -2635,6 +2646,7 @@ document.addEventListener('click', (e) => {
   }
   if (act === 'changeLicense') {
     if (confirm('هتخرج من الترخيص الحالي. بيانات الترخيص ده بتفضل محفوظة باسمه لو رجعتله. تكمل؟')) {
+      try { if (typeof Cloud !== 'undefined' && Cloud.stop) Cloud.stop(); } catch (e) {}
       clearLicense(); DB = loadDB(); closeSheet(); showLock();
     }
     return;
@@ -2695,6 +2707,7 @@ document.addEventListener('submit', (e) => {
       if (err) err.classList.add('hidden');
       hideLock(); render(); toast('النسخة اتفعّلت');
       if (res.license && res.license.code12) {
+        try { if (typeof Cloud !== 'undefined' && Cloud.stop) Cloud.stop(); } catch (e) {}
         setTimeout(function () { try { Cloud.start(res.license.code12); } catch (e) {} }, 0);
       }
     }).catch(() => { reset(); setErr('حصلت مشكلة، جرّب تاني'); });
@@ -4114,7 +4127,7 @@ const CLOUD_COLS = ['devices', 'cash', 'products', 'moves', 'wallets', 'transfer
 
 const Cloud = {
   ready: false, starting: false, applying: false, code: null, uid: null,
-  db: null, last: null, timer: null, regError: null, syncError: null, lastSyncAt: null
+  db: null, last: null, timer: null, regError: null, syncError: null, lastSyncAt: null, unsubs: []
 };
 
 /* ---------- تحميل SDK ---------- */
@@ -4187,6 +4200,17 @@ Cloud.start = async function (code) {
   }
 };
 
+/* ---------- إيقاف المزامنة (تغيير كود الترخيص) ---------- */
+Cloud.stop = function () {
+  clearTimeout(Cloud.timer); Cloud.timer = null;
+  (Cloud.unsubs || []).forEach(function (u) { try { u(); } catch (e) {} });
+  Cloud.unsubs = [];
+  try { if (Cloud.licenseUnsub) Cloud.licenseUnsub(); } catch (e) {}
+  Cloud.licenseUnsub = null;
+  Cloud.ready = false; Cloud.starting = false; Cloud.code = null;
+  Cloud.syncError = null; Cloud.regError = null; Cloud.last = null; Cloud.uid = null;
+};
+
 /* ---------- تسجيل الجهاز في الترخيص ---------- */
 async function cloudClearOwnRevoked(ref) {
   try {
@@ -4246,7 +4270,7 @@ function cloudShopRef(col) {
 }
 function cloudSubscribe() {
   CLOUD_COLS.forEach(function (col) {
-    cloudShopRef(col).onSnapshot(function (snap) {
+    const un = cloudShopRef(col).onSnapshot(function (snap) {
       let changed = false;
       snap.docChanges().forEach(function (ch) {
         const id = ch.doc.id;
@@ -4270,6 +4294,7 @@ function cloudSubscribe() {
         if (typeof render === 'function') { try { render(); } catch (e) {} }
       }
     }, function () {});
+    Cloud.unsubs.push(un);
   });
   try {
     Cloud.licenseUnsub = Cloud.db.collection('licenses').doc(Cloud.code).onSnapshot(function (snap) {
@@ -4279,7 +4304,7 @@ function cloudSubscribe() {
       if (rev.indexOf(Cloud.uid) > -1) cloudKickDevice();
     }, function () {});
   } catch (e) {}
-  cloudShopRef().onSnapshot(function (snap) {
+  const unShop = cloudShopRef().onSnapshot(function (snap) {
     if (!snap.exists) return;
     const d = snap.data() || {};
     if (!d.settings) return;
@@ -4294,6 +4319,7 @@ function cloudSubscribe() {
       if (typeof render === 'function') { try { render(); } catch (e) {} }
     }
   }, function () {});
+  Cloud.unsubs.push(unShop);
 }
 
 /* ---------- بصمة البيانات للمقارنة ---------- */
