@@ -187,13 +187,13 @@ function render() {
   });
   $('stTotal').textContent = LICENSES.length;
   $('stActive').textContent = LICENSES.filter((l) => l.status === 'active').length;
-  $('stDev').textContent = LICENSES.reduce((s, l) => s + (Number(l.devicesCount) || 0), 0);
+  $('stDev').textContent = LICENSES.reduce((s, l) => s + (Array.isArray(l.devices) ? l.devices.length : (Number(l.devicesCount) || 0)), 0);
 
   const box = $('list');
   if (!rows.length) { box.innerHTML = '<div class="card mut">مفيش أكواد لسه.</div>'; return; }
   box.innerHTML = rows.map((l) => {
     const max = Number(l.maxDevices) || 1;
-    const used = Number(l.devicesCount) || 0;
+    const used = Array.isArray(l.devices) ? l.devices.length : (Number(l.devicesCount) || 0);
     const full = used >= max;
     const expMs = l.expiresAt ? (typeof l.expiresAt.toMillis === 'function' ? l.expiresAt.toMillis() : new Date(l.expiresAt).getTime()) : 0;
     const left = expMs ? expMs - Date.now() : null;
