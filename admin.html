@@ -219,7 +219,7 @@ function render() {
       + '<div class="code">' + fmt(l.code) + '</div>'
       + '<div class="row" style="flex:0 0 auto">'
       + '<span class="badge ' + cls + '">' + label + '</span>'
-      + '<span class="badge ' + (full ? 'full' : 'on') + '">' + used + ' / ' + max + ' جهاز</span>'
+      + '<span class="badge ' + (full ? 'full' : 'on') + '"><span dir="ltr">' + used + ' / ' + max + '</span> جهاز</span>'
       + '</div></div>'
       + (l.note ? '<div class="mut" style="margin-top:6px">' + String(l.note).replace(/[<>&]/g, '') + '</div>' : '')
       + '<div class="mut" style="margin-top:2px">اتعمل: ' + fmtDate(l.createdAt) + (l.plan ? ' · باقة: ' + String(l.plan).replace(/[<>&]/g, '') : '') + '</div>'
