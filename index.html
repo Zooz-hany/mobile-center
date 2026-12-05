@@ -421,7 +421,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .inv-warr{background:#ecfdf5;color:#047857;margin:8px 16px;padding:10px;border-radius:10px;font-weight:700;font-size:14px;text-align:center}
 .inv-foot{text-align:center;color:#64748b;font-size:13px;padding:8px 16px 16px}
 #invPrint{display:none}
-@media print{body.printing>*:not(#invPrint){display:none!important}body.printing #invPrint{display:block!important;max-width:520px;margin:0 auto}body.printing{overflow:visible!important;background:#fff}}
+@media print{body.printing>*:not(#invPrint):not(#stickerPrint){display:none!important}body.printing #invPrint{display:block!important;max-width:520px;margin:0 auto}body.printing #stickerPrint{display:block!important;margin:0!important;padding:0!important}body.printing #stickerPrint img{display:block}body.printing{overflow:visible!important;background:#fff;margin:0!important}}
 
 .devcard{display:flex;align-items:center;gap:12px;margin:14px 0 6px;padding:12px 14px;border-radius:16px;background:#fff;border:1px solid var(--line);text-decoration:none;color:inherit}
 .devcard-ic{font-size:24px}
@@ -796,7 +796,7 @@ const STATUS_ORDER = ['waiting', 'repairing', 'ready', 'delivered'];
 function defaultState() {
   return {
     version: 1,
-    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30, forgotDays: 7, waReadyTpl: '', waWarrTpl: '', invoiceSeq: 0, devName: '', devPhone: '' },
+    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30, forgotDays: 7, waReadyTpl: '', waWarrTpl: '', invoiceSeq: 0, devSeq: 0, devName: '', devPhone: '' },
     devices: [],
     cash: [],
     products: [],
@@ -1311,6 +1311,16 @@ function waPending() {
   return DB.devices.filter((d) => d.status === 'ready' && !d.waReadySent && waNumber(d.phone));
 }
 
+/* ---------- رقم الجهاز القصير ---------- */
+function deviceNoOf(dev) {
+  if (dev && dev.no) return dev.no;
+  const n = (Number(DB.settings.devSeq) || 0) + 1;
+  DB.settings.devSeq = n;
+  if (dev) dev.no = n;
+  saveDB();
+  return n;
+}
+
 /* ---------- الفاتورة ---------- */
 function invoiceNoOf(dev) {
   if (dev.invoiceNo) return dev.invoiceNo;
@@ -1817,7 +1827,10 @@ function deviceSheet(id) {
     '</div>' +
     (history ? '<div class="hist">' + history + '</div>' : '') +
     callBtns + waBtns(dev) +
-    '<button class="btn ghost block" style="margin-top:8px" data-act="invoice" data-id="' + dev.id + '">🧾 الفاتورة</button>' +
+    '<div class="btn-row">' +
+      '<button class="btn ghost" data-act="invoice" data-id="' + dev.id + '">🧾 الفاتورة</button>' +
+      '<button class="btn ghost" data-act="sticker" data-id="' + dev.id + '">🏷️ ستيكر الجهاز</button>' +
+    '</div>' +
     '<div class="btn-row">' +
       (dev.status !== 'delivered' ? '<button class="btn primary" data-act="deliver" data-id="' + dev.id + '">تسليم الجهاز</button>' : '') +
       (remain > 0 ? '<button class="btn green" data-act="pay" data-id="' + dev.id + '">استلام دفعة</button>' : '') +
@@ -2003,6 +2016,133 @@ function invoicePrint() {
   setTimeout(() => { if (document.getElementById('invPrint')) done(); }, 4000);
 }
 
+/* ---------- ستيكر الجهاز ---------- */
+const C39 = {
+  '0': 'nnnwwnwnn', '1': 'wnnwnnnnw', '2': 'nnwwnnnnw', '3': 'wnwwnnnnn', '4': 'nnnwwnnnw',
+  '5': 'wnnwwnnnn', '6': 'nnwwwnnnn', '7': 'nnnwnnwnw', '8': 'wnnwnnwnn', '9': 'nnwwnnwnn',
+  'A': 'wnnnnwnnw', 'B': 'nnwnnwnnw', 'C': 'wnwnnwnnn', 'D': 'nnnnwwnnw', 'E': 'wnnnwwnnn',
+  'F': 'nnwnwwnnn', 'G': 'nnnnnwwnw', 'H': 'wnnnnwwnn', 'I': 'nnwnnwwnn', 'J': 'nnnnwwwnn',
+  'K': 'wnnnnnnww', 'L': 'nnwnnnnww', 'M': 'wnwnnnnwn', 'N': 'nnnnwnnww', 'O': 'wnnnwnnwn',
+  'P': 'nnwnwnnwn', 'Q': 'nnnnnnwww', 'R': 'wnnnnnwwn', 'S': 'nnwnnnwwn', 'T': 'nnnnwnwwn',
+  'U': 'wwnnnnnnw', 'V': 'nwwnnnnnw', 'W': 'wwwnnnnnn', 'X': 'nwnnwnnnw', 'Y': 'wwnnwnnnn',
+  'Z': 'nwwnwnnnn', '-': 'nwnnnnwnw', '.': 'wwnnnnwnn', ' ': 'nwwnnnwnn', '*': 'nwnnwnwnn'
+};
+function stickerSizes() { return [[40, 25], [50, 30], [60, 40]]; }
+function stickerSizeMm() {
+  const a = String(DB.settings.stickerSize || '40x25').split('x');
+  const w = Number(a[0]) || 40, h = Number(a[1]) || 25;
+  return [w, h];
+}
+function stickerCode(dev) {
+  return String(dev.id || '').slice(-6).toUpperCase().replace(/[^0-9A-Z]/g, '');
+}
+function code39Seq(txt) {
+  const s = '*' + String(txt || '').toUpperCase().replace(/[^0-9A-Z\-. ]/g, '') + '*';
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    const pat = C39[s[i]];
+    if (!pat) continue;
+    for (let j = 0; j < 9; j++) out.push({ bar: j % 2 === 0, wide: pat[j] === 'w' });
+    if (i < s.length - 1) out.push({ bar: false, wide: false });
+  }
+  return out;
+}
+function drawCode39(x, seq, x0, y0, w, h) {
+  const units = seq.reduce((a, e) => a + (e.wide ? 3 : 1), 0);
+  if (!units) return;
+  const u = w / units;
+  let cx = x0;
+  x.fillStyle = '#000000';
+  seq.forEach((e) => {
+    const bw = (e.wide ? 3 : 1) * u;
+    if (e.bar) x.fillRect(cx, y0, bw, h);
+    cx += bw;
+  });
+}
+function stickerCanvas(dev, wmm, hmm) {
+  const K = 300 / 25.4;
+  const W = Math.round(wmm * K), H = Math.round(hmm * K);
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  const F = 'Tahoma, Arial, "Noto Naskh Arabic", sans-serif';
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+  const bd = Math.max(2, Math.round(W * 0.008));
+  x.strokeStyle = '#0b1220'; x.lineWidth = bd;
+  x.strokeRect(bd / 2, bd / 2, W - bd, H - bd);
+  const P = Math.round(W * 0.045);
+  const shop = DB.settings.shopName || 'السنترال';
+  const s1 = Math.round(H * 0.135);
+  x.direction = 'rtl'; x.textAlign = 'right'; x.fillStyle = '#0b1220';
+  x.font = 'bold ' + s1 + 'px ' + F;
+  x.fillText(shop, W - P, P + s1);
+  x.textAlign = 'left'; x.direction = 'ltr'; x.fillStyle = '#475569';
+  x.font = Math.round(H * 0.08) + 'px ' + F;
+  x.fillText(fmtDate(dev.receivedAt), P, P + Math.round(s1 * 0.8));
+  const s2 = Math.round(H * 0.30);
+  const ny = P + s1 + Math.round(H * 0.06) + s2;
+  x.direction = 'rtl'; x.textAlign = 'right'; x.fillStyle = '#0f766e';
+  x.font = 'bold ' + s2 + 'px ' + F;
+  const noTxt = '#' + deviceNoOf(dev);
+  x.fillText(noTxt, W - P, ny);
+  const dx = P + Math.round(W * 0.02);
+  x.textAlign = 'left'; x.fillStyle = '#0b1220';
+  x.font = 'bold ' + Math.round(H * 0.095) + 'px ' + F;
+  x.fillText(deviceSummary(dev), dx, ny - Math.round(H * 0.14));
+  x.font = Math.round(H * 0.08) + 'px ' + F;
+  x.fillStyle = '#334155';
+  x.fillText(dev.customer || '', dx, ny - Math.round(H * 0.02));
+  const code = stickerCode(dev);
+  const bcTop = ny + Math.round(H * 0.055);
+  const bcH = Math.max(18, Math.round(H * 0.2));
+  drawCode39(x, code39Seq(code), P, bcTop, W - 2 * P, bcH);
+  x.direction = 'ltr'; x.textAlign = 'center'; x.fillStyle = '#0b1220';
+  x.font = 'bold ' + Math.round(H * 0.075) + 'px ' + F;
+  x.fillText(code, W / 2, bcTop + bcH + Math.round(H * 0.075));
+  return c;
+}
+function stickerSheet(id) {
+  const dev = deviceById(id);
+  if (!dev) return;
+  const mm = stickerSizeMm();
+  const url = stickerCanvas(dev, mm[0], mm[1]).toDataURL('image/png');
+  const opts = stickerSizes().map(([w, h]) =>
+    '<option value="' + w + 'x' + h + '"' + (w === mm[0] && h === mm[1] ? ' selected' : '') + '>' + w + ' × ' + h + ' مم</option>').join('');
+  openSheet('<h3>ستيكر الجهاز — #' + deviceNoOf(dev) + '</h3>' +
+    '<div class="field"><label>مقاس الستيكر</label>' +
+      '<select id="stickerSize" data-dev="' + dev.id + '">' + opts + '</select>' +
+      '<div class="hint">المقاس المطبوع: ' + mm[0] + ' × ' + mm[1] + ' مم (الصورة ' + Math.round(mm[0] * 300 / 25.4) + '×' + Math.round(mm[1] * 300 / 25.4) + ' بكسل على 300 نقطة/بوصة). اختار نفس مقاس ورق الستيكر عندك.</div></div>' +
+    '<div style="text-align:center;margin:10px 0"><img src="' + url + '" alt="ستيكر" style="width:100%;max-width:320px;border:1px solid #cbd5e1;border-radius:6px"></div>' +
+    '<button class="btn primary block no-print" data-act="stickerPrint" data-id="' + dev.id + '">🖨️ طباعة الستيكر</button>' +
+    '<div class="hint no-print" style="margin-top:6px">في نافذة الطباعة: اختار الورق "ملصقات" أو أي مقاس، وخلي "الهوامش" على "بدون"، والقياس 100%.</div>' +
+    '<button class="btn ghost block no-print" data-act="close" style="margin-top:8px">إغلاق</button>');
+}
+function stickerPrint(id) {
+  const dev = deviceById(id);
+  if (!dev) return;
+  const mm = stickerSizeMm();
+  const url = stickerCanvas(dev, mm[0], mm[1]).toDataURL('image/png');
+  const st = document.createElement('style');
+  st.id = 'stickerPage';
+  st.textContent = '@page{size:' + mm[0] + 'mm ' + mm[1] + 'mm;margin:0}';
+  document.head.appendChild(st);
+  const p = document.createElement('div');
+  p.id = 'stickerPrint';
+  p.innerHTML = '<img src="' + url + '" style="display:block;width:' + mm[0] + 'mm;height:' + mm[1] + 'mm">';
+  document.body.appendChild(p);
+  document.body.classList.add('printing');
+  const done = () => {
+    document.body.classList.remove('printing');
+    p.remove();
+    const s = document.getElementById('stickerPage');
+    if (s) s.remove();
+    window.removeEventListener('afterprint', done);
+  };
+  window.addEventListener('afterprint', done);
+  try { window.print(); } catch (e) {}
+  setTimeout(() => { if (document.getElementById('stickerPrint')) done(); }, 4000);
+}
+
 function deliverSheet(id) {
   const dev = deviceById(id);
   if (!dev) return;
@@ -2173,6 +2313,8 @@ document.addEventListener('click', (e) => {
   if (act === 'invPrint') { invoicePrint(); return; }
   if (act === 'invImg') { invoiceSaveImage(el.dataset.id); return; }
   if (act === 'invWa') { invoiceWhatsApp(el.dataset.id); return; }
+  if (act === 'sticker') { stickerSheet(el.dataset.id); return; }
+  if (act === 'stickerPrint') { stickerPrint(el.dataset.id); return; }
   if (act === 'goDevices') { state.tab = 'devices'; render(); return; }
   if (act === 'goProfit') { state.tab = 'profit'; render(); return; }
   if (act === 'close') { closeSheet(); return; }
@@ -2203,6 +2345,15 @@ document.addEventListener('click', (e) => {
       replaceDB(defaultState()); render(); toast('اتمسح كله');
     }
     return;
+  }
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'stickerSize') {
+    DB.settings.stickerSize = e.target.value;
+    saveDB();
+    const id = e.target.dataset.dev;
+    if (id) stickerSheet(id);
   }
 });
 
