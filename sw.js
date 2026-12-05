@@ -1,4 +1,4 @@
-const CACHE = 'central-v7';
+const CACHE = 'central-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -34,6 +34,15 @@ self.addEventListener('fetch', (e) => {
   }
   if (!req.url.startsWith(self.location.origin)) return;
   if (req.url.indexOf('/admin') > -1) return;
+  if (req.mode === 'navigate' || req.url.indexOf('index.html') > -1 || req.url.replace(/\?.*$/, '').slice(-1) === '/') {
+    e.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+        return res;
+      }).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
+    );
+    return;
+  }
   e.respondWith(
     caches.match(req).then((hit) => {
       if (hit) {
