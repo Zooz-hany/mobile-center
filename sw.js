@@ -1,4 +1,4 @@
-const CACHE = 'central-v5';
+const CACHE = 'central-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.location.origin)) return;
+  if (req.url.indexOf('/admin') > -1) return;
   e.respondWith(
     caches.match(req).then((hit) => {
       if (hit) {
