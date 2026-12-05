@@ -454,6 +454,10 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 
 .inv-brand{text-align:center;font-size:11px;font-weight:800;letter-spacing:.08em;color:#94a3b8;margin-top:6px}
 
+.bell{position:relative;width:42px;height:42px;border-radius:13px;background:#fff;border:1px solid var(--line);font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;margin-inline-start:auto;margin-inline-end:8px;cursor:pointer}
+.bell.hidden{display:none}
+.bell-n{position:absolute;top:-5px;left:-5px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;border-radius:999px;min-width:17px;height:17px;display:flex;align-items:center;justify-content:center;padding:0 4px;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+
 </style>
 </head>
 <body>
@@ -468,6 +472,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
       <div class="sub" id="topSub">جاهز</div>
     </div>
   </div>
+  <button class="bell" id="btnBell" aria-label="التنبيهات" hidden>🔔<span class="bell-n" id="bellN">0</span></button>
   <button class="icon-btn quick-btn" id="btnQuick" aria-label="إجراءات سريعة">إجراءات</button>
 </header>
 
@@ -1551,7 +1556,6 @@ function renderDevices() {
 
   const lowProducts = lowStockProducts();
   const outProducts = lowProducts.filter((p) => (Number(p.qty) || 0) <= 0);
-  const alertsBox = alertsCard();
   const stockAlert = lowProducts.length
     ? '<button class="alert" data-act="goStockLow">' +
         '<span class="a-ico">⚠️</span>' +
@@ -1573,7 +1577,7 @@ function renderDevices() {
       '</button>'
     : '';
 
-  view.innerHTML = alertsBox + forgotAlert + stockAlert +
+  view.innerHTML = forgotAlert + stockAlert +
     '<div class="hero">' +
       '<div class="label">أجهزة في المحل دلوقتي</div>' +
       '<div class="amount">' + counts.all + ' <small>جهاز</small></div>' +
@@ -1892,6 +1896,11 @@ function render() {
   document.getElementById('shopName').textContent = DB.settings.shopName || 'السنترال';
   document.getElementById('topSub').textContent = counts.all + ' جهاز في المحل · ' + (outstandingDevices().length) + ' فاتح';
 
+  try {
+    const an = alertsList().length;
+    const bell = document.getElementById('btnBell'), bn = document.getElementById('bellN');
+    if (bell && bn) { bn.textContent = an > 99 ? '99+' : String(an); bell.hidden = an === 0; }
+  } catch (e) {}
   const lowCount = lowStockProducts().length;
   const badge = document.getElementById('stockBadge');
   if (badge) { badge.textContent = lowCount; badge.classList.toggle('hidden', lowCount === 0); }
@@ -3167,6 +3176,24 @@ function monthWaSend() {
     '<button class="btn ghost block" style="margin-top:8px" data-act="close">إغلاق</button>');
   window.__monthWaUrl = url;
 }
+
+function openAlertsSheet() {
+  const list = alertsList();
+  const rows = list.length ? list.map(function (a) {
+    return '<div class="kv"><span class="k">' + a.ico + ' ' + esc(a.title) + '</span><span class="v" style="font-size:12px;text-align:start">' + esc(a.sub) + '</span></div>';
+  }).join('') : '<div class="hint">مفيش تنبيهات دلوقتي — كل حاجة تمام.</div>';
+  const perm = ('Notification' in window) ? Notification.permission : 'none';
+  const on = perm === 'granted' && (function () { try { return localStorage.getItem('mc_notif_on') === '1'; } catch (e) { return false; } })();
+  openSheet('<h3>🔔 التنبيهات</h3>' +
+    '<div class="card">' + rows + '</div>' +
+    (on ? '<div class="hint" style="text-align:center;margin-top:10px">الإشعارات شغالة على الجهاز ده ✅</div>'
+        : '<button class="btn primary block" style="margin-top:10px" data-act="pushOn">🔔 تشغيل الإشعارات</button>') +
+    '<button class="btn ghost block" style="margin-top:8px" data-act="close">إغلاق</button>');
+}
+try {
+  var __bell = document.getElementById('btnBell');
+  if (__bell) __bell.addEventListener('click', function () { openAlertsSheet(); });
+} catch (e) {}
 
 /* ===== موديول المخزن ===== */
 const stockState = { q: '', filter: 'all' };
