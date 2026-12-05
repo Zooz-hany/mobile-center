@@ -86,6 +86,10 @@ input:focus,select:focus{outline:2px solid rgba(47,124,246,.35);border-color:var
         <div><label>عدد الأجهزة</label><input id="newMax" type="number" min="1" max="50" value="1" dir="ltr"></div>
         <div><label>الباقة (اختياري)</label><input id="newPlan" type="text" placeholder="standard" dir="ltr"></div>
       </div>
+      <div class="row">
+        <div><label>مدة الاشتراك</label><select id="newDur"><option value="0">بدون انتهاء</option><option value="30">شهر (30 يوم)</option><option value="90">3 شهور (90 يوم)</option><option value="365" selected>سنة (365 يوم)</option><option value="custom">مدة تانية بالأيام</option></select></div>
+        <div><label>عدد الأيام (لو مدة تانية)</label><input id="newDays" type="number" min="0.0001" step="any" value="" dir="ltr" placeholder="مثال: 45"></div>
+      </div>
       <label>ملاحظة (اسم العميل / رقم تليفونه)</label>
       <input id="newNote" type="text" placeholder="مثال: محل النور — 0100...">
       <div style="margin-top:12px"><button class="btn primary" id="btnCreate" style="width:100%">اعمل كود جديد</button></div>
@@ -113,7 +117,7 @@ input:focus,select:focus{outline:2px solid rgba(47,124,246,.35);border-color:var
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, collection, doc, getDocs, setDoc, updateDoc, deleteDoc, query, where, orderBy, limit, arrayUnion, arrayRemove, Timestamp, deleteField } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyADMpO8e0E96ERyrU3mjTZPG2TbItObMXY',
@@ -191,8 +195,17 @@ function render() {
     const max = Number(l.maxDevices) || 1;
     const used = Number(l.devicesCount) || 0;
     const full = used >= max;
-    const cls = l.status === 'active' ? 'on' : 'off';
-    const label = l.status === 'active' ? 'شغال' : 'موقوف';
+    const expMs = l.expiresAt ? (typeof l.expiresAt.toMillis === 'function' ? l.expiresAt.toMillis() : new Date(l.expiresAt).getTime()) : 0;
+    const left = expMs ? expMs - Date.now() : null;
+    const isExp = expMs && left <= 0;
+    const soon = expMs && left > 0 && left <= 7 * 86400000;
+    const cls = (l.status === 'active' && !isExp) ? 'on' : 'off';
+    const label = l.status !== 'active' ? 'موقوف' : (isExp ? 'منتهي' : 'شغال');
+    const expLine = expMs
+      ? '<div style="margin-top:2px;font-weight:700;color:' + (isExp ? '#f87171' : (soon ? '#fbbf24' : '#34d399')) + '">'
+        + (isExp ? '⛔ انتهى: ' : (soon ? '⚠️ قرب ينتهي: ' : '📅 ينتهي: ')) + fmtDate(expMs)
+        + (isExp ? '' : ' (باقي ' + Math.max(1, Math.ceil(left / 86400000)) + ' يوم)') + '</div>'
+      : '<div class="mut" style="margin-top:2px">📅 بدون تاريخ انتهاء</div>';
     const devs = DEVICES[l.id];
     let devHtml = '';
     if (devs) {
@@ -222,10 +235,13 @@ function render() {
       + '<span class="badge ' + (full ? 'full' : 'on') + '"><span dir="ltr">' + used + ' / ' + max + '</span> جهاز</span>'
       + '</div></div>'
       + (l.note ? '<div class="mut" style="margin-top:6px">' + String(l.note).replace(/[<>&]/g, '') + '</div>' : '')
+      + expLine
       + '<div class="mut" style="margin-top:2px">اتعمل: ' + fmtDate(l.createdAt) + (l.plan ? ' · باقة: ' + String(l.plan).replace(/[<>&]/g, '') : '') + '</div>'
       + '<div class="row" style="margin-top:10px">'
       + '<button class="btn sm" data-act="copy">انسخ</button>'
       + '<button class="btn sm" data-act="toggle">' + (l.status === 'active' ? 'إيقاف' : 'تشغيل') + '</button>'
+      + '<button class="btn sm" data-act="extend">تمديد</button>'
+      + '<button class="btn sm danger" data-act="endnow">إنهاء الاشتراك الآن</button>'
       + '<button class="btn sm" data-act="max">تعديل الأجهزة</button>'
       + '<button class="btn sm" data-act="devs">' + (devs ? 'إخفاء الأجهزة' : 'الأجهزة') + '</button>'
       + '<button class="btn sm danger" data-act="del">حذف</button>'
@@ -251,6 +267,32 @@ async function act(id, what, devId) {
       await updateDoc(ref, { status: l.status === 'active' ? 'disabled' : 'active' });
       await loadLicenses();
       toast(l.status === 'active' ? 'الكود اتوقف' : 'الكود اشتغل');
+      return;
+    }
+    if (what === 'extend') {
+      const v = prompt('تمديد كام يوم؟ (30 = شهر، 90 = 3 شهور، 365 = سنة). اكتب 0 لإلغاء تاريخ الانتهاء.', '30');
+      if (v === null) return;
+      const n = parseFloat(v);
+      if (isNaN(n) || n < 0) { toast('رقم مش صح'); return; }
+      busy = true;
+      if (n === 0) {
+        await updateDoc(ref, { expiresAt: deleteField() });
+        toast('الكود بقى من غير انتهاء');
+      } else {
+        const cur = l.expiresAt ? (typeof l.expiresAt.toMillis === 'function' ? l.expiresAt.toMillis() : new Date(l.expiresAt).getTime()) : 0;
+        const base = Math.max(Date.now(), cur || 0);
+        await updateDoc(ref, { expiresAt: Timestamp.fromMillis(base + Math.round(n * 86400000)) });
+        toast('اتمدّد ' + n + ' يوم');
+      }
+      await loadLicenses();
+      return;
+    }
+    if (what === 'endnow') {
+      if (!confirm('تنهي اشتراك ' + fmt(l.code) + ' دلوقتي؟ البرنامج هيقف عند العميل. تقدر تمدّده بعدين.')) return;
+      busy = true;
+      await updateDoc(ref, { expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+      await loadLicenses();
+      toast('الاشتراك اتنهى');
       return;
     }
     if (what === 'max') {
@@ -349,10 +391,14 @@ $('btnCreate').addEventListener('click', async () => {
     const plan = ($('newPlan').value || '').trim() || 'standard';
     const note = ($('newNote').value || '').trim();
     const code = genCode();
-    await setDoc(doc(db, 'licenses', code), {
+    let days = $('newDur').value === 'custom' ? parseFloat($('newDays').value) : parseFloat($('newDur').value);
+    if (isNaN(days) || days < 0) days = 0;
+    const payload = {
       code: code, maxDevices: max, devicesCount: 0, devices: [], revoked: [], status: 'active',
       plan: plan, note: note, createdAt: new Date().toISOString()
-    });
+    };
+    if (days > 0) payload.expiresAt = Timestamp.fromMillis(Date.now() + Math.round(days * 86400000));
+    await setDoc(doc(db, 'licenses', code), payload);
     $('newCode').textContent = fmt(code);
     $('newOut').classList.remove('hidden');
     $('newNote').value = '';
