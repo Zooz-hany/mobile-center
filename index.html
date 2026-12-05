@@ -398,6 +398,11 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .syncbar span{flex:1}
 .syncbar .btn.sm{background:#fff;color:#7f1d1d;border:0;flex:0 0 auto;font-weight:700}
 
+/* ---------- الضمان ---------- */
+.badge.w-on{background:rgba(16,185,129,.16);color:#10b981;border:1px solid rgba(16,185,129,.35)}
+.badge.w-off{background:rgba(148,163,184,.14);color:#94a3b8;border:1px solid rgba(148,163,184,.3)}
+.warr{margin-top:6px}
+
 </style>
 </head>
 <body>
@@ -734,7 +739,7 @@ const STATUS_ORDER = ['waiting', 'repairing', 'ready', 'delivered'];
 function defaultState() {
   return {
     version: 1,
-    settings: { shopName: 'السنترال', phone: '', openingBalance: 0 },
+    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30 },
     devices: [],
     cash: [],
     products: [],
@@ -771,11 +776,12 @@ function normalize(data) {
     transfers: Array.isArray(d.transfers) ? d.transfers : []
   };
   out.settings.openingBalance = Number(out.settings.openingBalance) || 0;
+  { const w = Number(out.settings.warrantyDays); out.settings.warrantyDays = (isNaN(w) || w < 0) ? 30 : w; }
   out.devices = out.devices.map((dev) => {
     const o = Object.assign({
       id: uid(), customer: '', phone: '', brand: '', model: '', fault: '',
       lock: '', accessories: '', price: 0, receivedAt: new Date().toISOString(),
-      status: 'waiting', deliveredAt: null, paid: 0, partsCost: 0, notes: '', history: []
+      status: 'waiting', deliveredAt: null, paid: 0, partsCost: 0, notes: '', history: [], warrantyDays: null
     }, dev);
     o.price = Number(o.price) || 0;
     o.paid = Number(o.paid) || 0;
@@ -901,11 +907,41 @@ function relDays(n) {
 /* ---------- الأجهزة ---------- */
 function deviceById(id) { return DB.devices.find((d) => d.id === id) || null; }
 
+/* ---------- الضمان ---------- */
+function warrantyDaysOf(dev) {
+  const own = Number(dev && dev.warrantyDays);
+  if (!isNaN(own) && own > 0) return own;
+  const s = Number(DB && DB.settings && DB.settings.warrantyDays);
+  return isNaN(s) ? 30 : s;
+}
+function warrantyEndOf(dev) {
+  if (!dev || !dev.deliveredAt) return null;
+  const days = warrantyDaysOf(dev);
+  if (!days) return null;
+  const t = new Date(dev.deliveredAt).getTime();
+  if (isNaN(t)) return null;
+  return new Date(t + days * 86400000);
+}
+function warrantyState(dev) {
+  const end = warrantyEndOf(dev);
+  if (!end) return null;
+  const ms = end.getTime() - Date.now();
+  const daysLeft = Math.ceil(ms / 86400000);
+  return { active: daysLeft > 0, daysLeft: Math.max(0, daysLeft), end: end };
+}
+function warrantyChip(dev) {
+  const w = warrantyState(dev);
+  if (!w) return '';
+  return w.active
+    ? '<span class="badge w-on">في الضمان · باقي ' + w.daysLeft + ' يوم</span>'
+    : '<span class="badge w-off">خلص الضمان · ' + fmtDate(w.end) + '</span>';
+}
+
 function addDevice(data) {
   const dev = Object.assign({
     id: uid(), customer: '', phone: '', brand: '', model: '', fault: '',
     lock: '', accessories: '', price: 0, receivedAt: new Date().toISOString(),
-    status: 'waiting', deliveredAt: null, paid: 0, partsCost: 0, notes: '', history: []
+    status: 'waiting', deliveredAt: null, paid: 0, partsCost: 0, notes: '', history: [], warrantyDays: null
   }, data);
   dev.price = Number(dev.price) || 0;
   dev.partsCost = Number(dev.partsCost) || 0;
@@ -1240,6 +1276,7 @@ function deviceCard(dev, opts) {
       '</div>' +
       '<div class="meta">' + when + '</div>' +
     '</div>' +
+    (warrantyChip(dev) ? '<div class="warr">' + warrantyChip(dev) + '</div>' : '') +
     (primary || o.forceActions ? '<div class="btn-row">' + (primary || '') + '<button class="btn sm ghost" data-act="open" data-id="' + dev.id + '">تفاصيل</button></div>' : '') +
   '</div>';
 }
@@ -1446,6 +1483,9 @@ function renderReport() {
       '<div class="field"><label>الرصيد الافتتاحي للخزنة (ج.م)</label>' +
         '<input id="openingInput" type="number" inputmode="decimal" step="any" value="' + (Number(DB.settings.openingBalance) || 0) + '">' +
         '<div class="hint">الفلوس اللي كانت في الخزنة قبل ما تبدأ التسجيل.</div></div>' +
+      '<div class="field"><label>الضمان الافتراضي (يوم)</label>' +
+        '<input id="warrantyInput" type="number" inputmode="numeric" min="0" step="1" value="' + warrantyDaysOf({}) + '">' +
+        '<div class="hint">بيتطبق على أي إصلاح مش محدّد له ضمان خاص</div></div>' +
       '<button class="btn dark block" data-act="saveSettings">حفظ الإعدادات</button>' +
       '<button class="btn red block" style="margin-top:10px" data-act="wipe">مسح كل البيانات</button>' +
       '<div class="hint" style="text-align:center;margin-top:14px">بياناتك محفوظة على الموبايل ده بس. اعمل تصدير نسخة كل فترة.</div>' +
@@ -1499,7 +1539,10 @@ function deviceForm(dev) {
       '<div class="field"><label>السعر المتفق (ج.م)</label><input name="price" type="number" inputmode="decimal" step="any" min="0" value="' + (Number(d.price) || '') + '" placeholder="0"></div>' +
       '<div class="field"><label>تكلفة القطع (اختياري)</label><input name="partsCost" type="number" inputmode="decimal" step="any" min="0" value="' + (Number(d.partsCost) || '') + '" placeholder="0"><div class="hint">ربحك = المتفق − التكلفة</div></div>' +
     '</div>' +
-    '<div class="field"><label>تاريخ الاستلام</label><input name="receivedDate" type="date" value="' + todayStr(d.receivedAt || new Date()) + '"></div>' +
+    '<div class="grid2">' +
+      '<div class="field"><label>تاريخ الاستلام</label><input name="receivedDate" type="date" value="' + todayStr(d.receivedAt || new Date()) + '"></div>' +
+      '<div class="field"><label>مدة الضمان (يوم)</label><input name="warrantyDays" type="number" inputmode="numeric" min="0" step="1" value="' + (Number(d.warrantyDays) > 0 ? Number(d.warrantyDays) : '') + '" placeholder="' + warrantyDaysOf({}) + '"><div class="hint">فاضي = الضمان الافتراضي من الإعدادات</div></div>' +
+    '</div>' +
     '<div class="field"><label>ملاحظات</label><textarea name="notes" placeholder="أي ملاحظة">' + esc(d.notes) + '</textarea></div>' +
     '<button class="btn primary block" type="submit">' + (isEdit ? 'حفظ التعديل' : 'تسجيل الجهاز') + '</button>' +
     '<button class="btn ghost block" type="button" data-act="close" style="margin-top:8px">إلغاء</button>' +
@@ -1542,6 +1585,8 @@ function deviceSheet(id) {
       '<div class="kv"><span class="k">المتبقي (فاتح)</span><span class="v" style="color:' + (remain > 0 ? 'var(--red)' : 'var(--muted)') + '">' + money(remain) + '</span></div>' +
       '<div class="kv"><span class="k">تاريخ الاستلام</span><span class="v">' + fmtDate(dev.receivedAt) + ' · ' + fmtTime(dev.receivedAt) + '</span></div>' +
       (dev.deliveredAt ? '<div class="kv"><span class="k">تاريخ التسليم</span><span class="v">' + fmtDate(dev.deliveredAt) + ' · ' + fmtTime(dev.deliveredAt) + '</span></div>' : '') +
+      '<div class="kv"><span class="k">مدة الضمان</span><span class="v">' + warrantyDaysOf(dev) + ' يوم' + (dev.warrantyDays ? ' (مخصص)' : ' (افتراضي)') + '</span></div>' +
+      (warrantyChip(dev) ? '<div class="kv"><span class="k">حالة الضمان</span><span class="v">' + warrantyChip(dev) + '</span></div>' : '') +
     '</div>' +
     (history ? '<div class="hist">' + history + '</div>' : '') +
     callBtns +
@@ -1704,6 +1749,7 @@ document.addEventListener('click', (e) => {
   if (act === 'saveSettings') {
     DB.settings.shopName = inputVal('shopNameInput') || 'السنترال';
     DB.settings.openingBalance = inputNum('openingInput');
+    DB.settings.warrantyDays = Math.max(0, Math.round(inputNum('warrantyInput')));
     saveDB(); render(); toast('اتحفظت الإعدادات');
     return;
   }
@@ -1762,7 +1808,8 @@ document.addEventListener('submit', (e) => {
       accessories: String(fd.get('accessories') || '').trim(),
       price: Number(fd.get('price')) || 0,
       partsCost: Number(fd.get('partsCost')) || 0,
-      notes: String(fd.get('notes') || '').trim()
+      notes: String(fd.get('notes') || '').trim(),
+      warrantyDays: Number(fd.get('warrantyDays')) > 0 ? Number(fd.get('warrantyDays')) : null
     };
     if (!data.customer) { toast('اكتب اسم العميل'); return; }
     if (id) {
