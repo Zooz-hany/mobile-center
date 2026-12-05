@@ -490,6 +490,11 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 :root[data-theme="dark"] .syncbar{background:#3b0d0d;color:#fecaca}
 :root[data-theme="dark"] .inv{background:#fff;color:#0b1220}
 
+/* ---------- كروت الفريق في صفحة من نحن ---------- */
+.teamcard{padding:4px 0 18px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.teamcard:last-of-type{border-bottom:0;margin-bottom:0}
+.devav.big.mono{background:linear-gradient(160deg,#0b1220,#0f766e);border-radius:22px;color:#fff;font-weight:900;font-size:30px;display:flex;align-items:center;justify-content:center}
+
 </style>
 </head>
 <body>
@@ -1885,19 +1890,26 @@ function renderAbout() {
   const d = devInfo();
   const btn = (cls, href, label, kind) =>
     '<a class="devbtn ' + cls + '" href="' + esc(href) + '" target="_blank" rel="noopener">' + devIcon(kind) + '<span>' + label + '</span></a>';
-  const initial = (d.name || 'م').trim().charAt(0).toUpperCase();
   const wa = devWaLink(d.phone);
+  const team = [
+    { name: 'Ziad Hany', role: 'تطوير البرنامج', phone: (d.phone || ''), mono: '',
+      btns: (wa ? btn('wa', wa, 'واتساب', 'wa') : '') +
+            (d.fb ? btn('fb', d.fb, 'فيسبوك', 'fb') : '') +
+            (d.li ? btn('li', d.li, 'لينكدإن', 'li') : '') },
+    { name: 'Taha Mahmoud', role: 'Cyber Security Engineer', phone: '01060053093', mono: 'T',
+      btns: btn('wa', 'https://wa.me/201060053093', 'واتساب', 'wa') +
+            btn('li', 'https://www.linkedin.com/in/taha-mahmooud', 'لينكدإن', 'li') }
+  ];
   view.innerHTML = '<div class="aboutwrap">' +
-    '<div class="devav big">' + devLogoSvg(78) + '</div>' +
-    '<h2 class="devname">' + esc(d.name || 'المطوّر') + '</h2>' +
-    (d.bio ? '<div class="devbio-line" dir="ltr">' + esc(d.bio) + '</div>' : '') +
-    '<div class="devrole">تطوير البرنامج</div>' +
-    (d.phone ? '<div class="devphone" dir="ltr">' + esc(d.phone) + '</div>' : '') +
-    '<div class="devbtns">' +
-      (wa ? btn('wa', wa, 'واتساب', 'wa') : '') +
-      (d.fb ? btn('fb', d.fb, 'فيسبوك', 'fb') : '') +
-      (d.li ? btn('li', d.li, 'لينكدإن', 'li') : '') +
-    '</div>' +
+    team.map(function (m) {
+      return '<div class="teamcard">' +
+        '<div class="devav big' + (m.mono ? ' mono' : '') + '">' + (m.mono ? m.mono : devLogoSvg(78)) + '</div>' +
+        '<h2 class="devname" dir="ltr">' + esc(m.name) + '</h2>' +
+        '<div class="devrole"' + (/^[A-Za-z]/.test(m.role) ? ' dir="ltr"' : '') + '>' + esc(m.role) + '</div>' +
+        (m.phone ? '<div class="devphone" dir="ltr">' + esc(m.phone) + '</div>' : '') +
+        '<div class="devbtns">' + m.btns + '</div>' +
+      '</div>';
+    }).join('') +
     '<div class="hint" style="margin-top:22px">Z-PRO · إدارة محلات الموبايلات</div>' +
   '</div>';
 }
