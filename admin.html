@@ -323,6 +323,14 @@ async function act(id, what, devId) {
   }
 }
 
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => { try { reg.update(); } catch (e) {} })
+      .catch(() => {});
+  });
+}
+
 $('list').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-act]');
   if (!btn) return;
