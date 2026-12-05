@@ -350,7 +350,7 @@ $('btnCreate').addEventListener('click', async () => {
     const note = ($('newNote').value || '').trim();
     const code = genCode();
     await setDoc(doc(db, 'licenses', code), {
-      code: code, maxDevices: max, devicesCount: 0, status: 'active',
+      code: code, maxDevices: max, devicesCount: 0, devices: [], revoked: [], status: 'active',
       plan: plan, note: note, createdAt: new Date().toISOString()
     });
     $('newCode').textContent = fmt(code);
