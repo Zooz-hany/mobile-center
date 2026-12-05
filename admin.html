@@ -197,7 +197,14 @@ function render() {
     let devHtml = '';
     if (devs) {
       devHtml = '<div style="margin-top:10px">'
-        + (devs.length ? devs.map((d) => '<div class="dev"><span><b>' + (d.shopName ? String(d.shopName).replace(/[<>&]/g, '') : 'بدون اسم محل') + '</b><br><code>' + (d.deviceId || '') + '</code></span><span class="mut">' + fmtDate(d.activatedAt) + ' → ' + fmtDate(d.lastSeenAt) + '</span></div>').join('') : '<div class="mut">مفيش أجهزة مفعّلة على الكود ده.</div>')
+        + (devs.length ? devs.map((d) => '<div class="dev"><span>' + '<b>' + (d.shopName ? String(d.shopName).replace(/[<>&]/g, '') : 'بدون اسم محل') + '</b><br><code>' + (d.deviceId || '') + '</code></span><span class="mut">' + fmtDate(d.activatedAt) + ' → ' + fmtDate(d.lastSeenAt) + '</span></div>').join('') : '<div class="mut">مفيش أجهزة مفعّلة على الكود ده.</div>')
+        + '</div>';
+    }
+    const uids = Array.isArray(l.devices) ? l.devices : [];
+    if (uids.length) {
+      devHtml += '<div style="margin-top:10px"><div class="mut">أجهزة مربوطة بالمزامنة</div>'
+        + uids.map((u) => '<div class="dev"><span><code>' + String(u).replace(/[<>&]/g, '') + '</code></span>'
+            + '<button class="btn sm danger" data-act="deldev" data-dev="' + String(u).replace(/[<>&"]/g, '') + '">حذف الجهاز</button></div>').join('')
         + '</div>';
     }
     return '<div class="lic" data-id="' + l.id + '">'
@@ -221,7 +228,7 @@ function render() {
   }).join('');
 }
 
-async function act(id, what) {
+async function act(id, what, devId) {
   const l = LICENSES.find((x) => x.id === id);
   if (!l || busy) return;
   const ref = doc(db, 'licenses', l.id);
@@ -258,6 +265,26 @@ async function act(id, what) {
       render();
       return;
     }
+    if (what === 'deldev') {
+      if (!devId) return;
+      if (!confirm('تحذف الجهاز ده من الكود؟ البيانات بتفضل محفوظة على الكود وتنزل على الجهاز الجديد.')) return;
+      busy = true;
+      try {
+        const list = (Array.isArray(l.devices) ? l.devices : []).filter((x) => x !== devId);
+        const count = Math.max(0, (Number(l.devicesCount) || 0) - 1);
+        await updateDoc(ref, { devices: list, devicesCount: count });
+        const snapA = await getDocs(query(collection(db, 'activations'), where('code', '==', l.code)));
+        for (const ad of snapA.docs) { try { await deleteDoc(ad.ref); } catch (e) {} }
+        delete DEVICES[l.id];
+        await loadLicenses();
+        toast('اتشال الجهاز — الكود جاهز لجهاز جديد');
+      } catch (e) {
+        err('حصلت مشكلة: ' + (e && e.code ? e.code : 'try again'));
+      } finally {
+        busy = false;
+      }
+      return;
+    }
     if (what === 'del') {
       if (!confirm('تحذف الكود ' + fmt(l.code) + ' وكل أجهزته؟')) return;
       busy = true;
@@ -280,7 +307,7 @@ $('list').addEventListener('click', (e) => {
   if (!btn) return;
   const card = btn.closest('.lic');
   if (!card) return;
-  act(card.getAttribute('data-id'), btn.getAttribute('data-act'));
+  act(card.getAttribute('data-id'), btn.getAttribute('data-act'), btn.getAttribute('data-dev'));
 });
 
 $('btnCreate').addEventListener('click', async () => {
