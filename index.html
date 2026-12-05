@@ -520,6 +520,12 @@ function loadLicense() {
     const raw = localStorage.getItem(LICENSE_KEY);
     if (raw) {
       const lic = JSON.parse(raw);
+      /* أي ترخيص ماستر قديم بيتلغي: مفيش باب ماستر خلاص */
+      if (lic && lic.master) {
+        localStorage.removeItem(LICENSE_KEY);
+        localStorage.removeItem(LICENSE_KEY_V1);
+        return null;
+      }
       if (lic && lic.licenseId && lic.status !== 'revoked') return lic;
       return null;
     }
@@ -527,9 +533,9 @@ function loadLicense() {
     const old = localStorage.getItem(LICENSE_KEY_V1);
     if (old) {
       const lic = JSON.parse(old);
-      if (lic && lic.licenseId) {
+      if (lic && lic.licenseId && !lic.master) {
         const up = Object.assign({}, lic, {
-          code12: lic.master ? '' : normCode(lic.code).slice(-12),
+          code12: normCode(lic.code).slice(-12),
           legacy: true, problemSince: null, lastCheckAt: null
         });
         localStorage.setItem(LICENSE_KEY, JSON.stringify(up));
@@ -687,7 +693,7 @@ async function logReject(code, reason) {
   } catch (e) {}
 }
 async function verifyLicenseOnline() {
-  if (!LICENSE || LICENSE.master || !LICENSE.code12) return { skipped: true };
+  if (!LICENSE || !LICENSE.code12) return { skipped: true };
   const code = LICENSE.code12;
   const actId = code + '__' + deviceId();
   const now = new Date().toISOString();
@@ -807,10 +813,11 @@ function normalize(data) {
 function saveDB() {
   try {
     localStorage.setItem(dataKey(), JSON.stringify(DB));
-    return true;
   } catch (err) {
     return false;
   }
+  try { if (typeof Cloud !== 'undefined' && Cloud.changed) Cloud.changed(); } catch (e) {}
+  return true;
 }
 
 function replaceDB(data) {
@@ -1947,6 +1954,9 @@ function onLicenseCheck(res) {
 if (isLicensed() && !licenseBlocked() && !LICENSE.problemSince) { hideLock(); render(); }
 else if (isLicensed()) { wipeView(); lockWith('الكود ده موقوف. كلم صاحب البرنامج.'); }
 else { showLock(); }
+if (isLicensed() && LICENSE.code12 && !LICENSE.legacy && !licenseBlocked() && !LICENSE.problemSince) {
+  setTimeout(function () { try { Cloud.start(LICENSE.code12); } catch (e) {} }, 0);
+}
 if (isLicensed()) {
   const recheck = () => verifyLicenseOnline().then(onLicenseCheck).catch(() => {});
   setTimeout(recheck, 700);
@@ -2740,6 +2750,258 @@ document.addEventListener('click', (e) => {
 });
 
 window.renderProfit = renderProfit;
+
+</script>
+<script>
+/* ===== مزامنة السحابة: حساب مجهول + shops/{code} على Firestore =====
+   المبدأ: localStorage هو الأساس (البرنامج بيفضل شغال أوفلاين زي ما هو)،
+   والسحابة طبقة زيادة: بترفع اللي اتغير وبتحط اللي جاي من جهاز تاني. */
+const FB_CONFIG = {
+  apiKey: FB_KEY,
+  authDomain: 'smart-control-737fd.firebaseapp.com',
+  projectId: 'smart-control-737fd',
+  storageBucket: 'smart-control-737fd.firebasestorage.app',
+  messagingSenderId: '339220559734',
+  appId: '1:339220559734:web:fb09fff1f7b5014bbd6c57'
+};
+const SDK_BASE = 'https://www.gstatic.com/firebasejs/10.12.2/';
+const SDK_FILES = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'];
+const CLOUD_COLS = ['devices', 'cash', 'products', 'moves', 'wallets', 'transfers'];
+
+const Cloud = {
+  ready: false, starting: false, applying: false, code: null, uid: null,
+  db: null, last: null, timer: null, regError: null, syncError: null, lastSyncAt: null
+};
+
+/* ---------- تحميل SDK ---------- */
+function cloudLoadScript(src) {
+  return new Promise(function (resolve, reject) {
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = true;
+    s.onload = function () { resolve(true); };
+    s.onerror = function () { reject(new Error('sdk')); };
+    document.head.appendChild(s);
+  });
+}
+async function cloudLoadSdk() {
+  if (window.firebase && window.firebase.firestore) return true;
+  for (let i = 0; i < SDK_FILES.length; i++) {
+    if (window.firebase && (i === 0 || (i === 1 && window.firebase.auth) || (i === 2 && window.firebase.firestore))) continue;
+    await cloudLoadScript(SDK_BASE + SDK_FILES[i]);
+  }
+  return !!(window.firebase && window.firebase.firestore);
+}
+
+/* ---------- بدء المزامنة ---------- */
+Cloud.start = async function (code) {
+  if (Cloud.ready || Cloud.starting) return;
+  const key = normCode(code).slice(-12);
+  if (!key || key.length !== 12) return;
+  Cloud.code = key;
+  Cloud.starting = true;
+  try {
+    const ok = await cloudLoadSdk();
+    if (!ok) throw new Error('sdk');
+    if (!window.__fbApp) {
+      window.__fbApp = firebase.initializeApp(FB_CONFIG);
+    }
+    const auth = firebase.auth(window.__fbApp);
+    try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) {}
+    let user = auth.currentUser;
+    if (!user) {
+      const cred = await auth.signInAnonymously();
+      user = cred && cred.user;
+    }
+    if (!user) throw new Error('auth');
+    Cloud.uid = user.uid;
+    Cloud.db = firebase.firestore(window.__fbApp);
+    try { await Cloud.db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
+    Cloud.ready = true;
+    Cloud.last = cloudSnap();
+    await cloudRegisterDevice();
+    cloudSubscribe();
+    await cloudMigrate();
+    Cloud.starting = false;
+    if (typeof render === 'function') { try { render(); } catch (e) {} }
+  } catch (err) {
+    Cloud.starting = false;
+    Cloud.syncError = (err && err.message) || 'fail';
+    setTimeout(function () { Cloud.start(Cloud.code); }, 20000);
+  }
+};
+
+/* ---------- تسجيل الجهاز في الترخيص ---------- */
+async function cloudRegisterDevice() {
+  const ref = Cloud.db.collection('licenses').doc(Cloud.code);
+  try {
+    await Cloud.db.runTransaction(async function (tx) {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new Error('no-license');
+      const d = snap.data() || {};
+      const devs = Array.isArray(d.devices) ? d.devices.slice() : [];
+      if (devs.indexOf(Cloud.uid) > -1) return;
+      if (d.status && d.status !== 'active') throw new Error('disabled');
+      const count = Number(d.devicesCount) || 0;
+      if (count > Number(d.maxDevices || 0)) throw new Error('limit');
+      devs.push(Cloud.uid);
+      tx.update(ref, { devices: devs });
+    });
+    Cloud.regError = null;
+  } catch (e) {
+    Cloud.regError = (e && e.message) || 'reg';
+  }
+}
+
+/* ---------- استقبال التغييرات من السيرفر ---------- */
+function cloudShopRef(col) {
+  const root = Cloud.db.collection('shops').doc(Cloud.code);
+  return col ? root.collection(col) : root;
+}
+function cloudSubscribe() {
+  CLOUD_COLS.forEach(function (col) {
+    cloudShopRef(col).onSnapshot(function (snap) {
+      let changed = false;
+      snap.docChanges().forEach(function (ch) {
+        const id = ch.doc.id;
+        const data = ch.doc.data() || {};
+        const arr = DB[col] || (DB[col] = []);
+        const i = arr.findIndex(function (x) { return String(x.id) === String(id); });
+        if (ch.type === 'removed') {
+          if (i > -1) { arr.splice(i, 1); changed = true; }
+        } else {
+          const item = Object.assign({}, data, { id: id });
+          if (i < 0) { arr.push(item); changed = true; }
+          else if ((Number(data.u) || 0) > (Number(arr[i].u) || 0)) { arr[i] = item; changed = true; }
+        }
+      });
+      if (changed) {
+        Cloud.applying = true;
+        try { saveDB(); } catch (e) {}
+        Cloud.applying = false;
+        Cloud.last = cloudSnap();
+        Cloud.lastSyncAt = Date.now();
+        if (typeof render === 'function') { try { render(); } catch (e) {} }
+      }
+    }, function () {});
+  });
+  cloudShopRef().onSnapshot(function (snap) {
+    if (!snap.exists) return;
+    const d = snap.data() || {};
+    if (!d.settings) return;
+    const remoteU = Number(d.settingsU) || 0;
+    const localU = Number(DB.settings && DB.settings.u) || 0;
+    if (remoteU > localU) {
+      Cloud.applying = true;
+      DB.settings = Object.assign({}, DB.settings, d.settings, { u: remoteU });
+      try { saveDB(); } catch (e) {}
+      Cloud.applying = false;
+      Cloud.last = cloudSnap();
+      if (typeof render === 'function') { try { render(); } catch (e) {} }
+    }
+  }, function () {});
+}
+
+/* ---------- بصمة البيانات للمقارنة ---------- */
+function cloudSnap() {
+  const out = { settings: JSON.stringify(DB.settings || {}) };
+  CLOUD_COLS.forEach(function (col) {
+    const m = {};
+    (DB[col] || []).forEach(function (it) { m[String(it.id)] = JSON.stringify(it); });
+    out[col] = m;
+  });
+  return out;
+}
+
+/* ---------- رفع التغييرات ---------- */
+Cloud.changed = function () {
+  if (!Cloud.ready || Cloud.applying) return;
+  clearTimeout(Cloud.timer);
+  Cloud.timer = setTimeout(function () { Cloud.flush(); }, 900);
+};
+
+Cloud.flush = async function () {
+  if (!Cloud.ready) return;
+  const prev = Cloud.last || cloudSnap();
+  const now = cloudSnap();
+  const batches = [];
+  let batch = Cloud.db.batch();
+  let ops = 0;
+  function bump() {
+    if (ops >= 400) { batches.push(batch); batch = Cloud.db.batch(); ops = 0; }
+  }
+  CLOUD_COLS.forEach(function (col) {
+    const p = prev[col] || {};
+    const c = now[col] || {};
+    Object.keys(c).forEach(function (id) {
+      if (p[id] === c[id]) return;
+      const item = JSON.parse(c[id]);
+      delete item.id;
+      item.u = Date.now();
+      batch.set(cloudShopRef(col).doc(id), item, { merge: true });
+      ops++; bump();
+    });
+    Object.keys(p).forEach(function (id) {
+      if (c[id]) return;
+      batch.delete(cloudShopRef(col).doc(id));
+      ops++; bump();
+    });
+  });
+  if (prev.settings !== now.settings) {
+    const s = Object.assign({}, DB.settings, { u: Date.now() });
+    batch.set(cloudShopRef(), { settings: s, settingsU: s.u, code: Cloud.code }, { merge: true });
+    ops++; bump();
+  }
+  Cloud.last = now;
+  if (ops) batches.push(batch);
+  for (let i = 0; i < batches.length; i++) {
+    try {
+      await batches[i].commit();
+      Cloud.lastSyncAt = Date.now();
+      Cloud.syncError = null;
+    } catch (e) {
+      Cloud.syncError = (e && e.code) || 'write';
+      Cloud.last = prev;
+      return;
+    }
+  }
+};
+
+/* ---------- هجرة البيانات المحلية القديمة ---------- */
+async function cloudMigrate() {
+  const root = cloudShopRef();
+  let snap = null;
+  try { snap = await root.get({ source: 'server' }); } catch (e) { return; }
+  const d = (snap && snap.exists) ? (snap.data() || {}) : {};
+  if (d.migratedAt) return;
+  let total = 0;
+  CLOUD_COLS.forEach(function (c) { total += (DB[c] || []).length; });
+  let batch = Cloud.db.batch();
+  let ops = 0;
+  async function commit() {
+    if (!ops) return;
+    await batch.commit();
+    batch = Cloud.db.batch();
+    ops = 0;
+  }
+  for (let ci = 0; ci < CLOUD_COLS.length; ci++) {
+    const col = CLOUD_COLS[ci];
+    const arr = DB[col] || [];
+    for (let i = 0; i < arr.length; i++) {
+      const item = Object.assign({}, arr[i]);
+      delete item.id;
+      item.u = Date.now();
+      batch.set(cloudShopRef(col).doc(String(arr[i].id)), item, { merge: true });
+      ops++;
+      if (ops >= 400) await commit();
+    }
+  }
+  const s = Object.assign({}, DB.settings, { u: Date.now() });
+  batch.set(root, { settings: s, settingsU: s.u, code: Cloud.code, migratedAt: new Date().toISOString(), migratedCount: total }, { merge: true });
+  ops++;
+  await commit();
+  Cloud.last = cloudSnap();
+}
 
 </script>
 </body>
