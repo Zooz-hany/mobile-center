@@ -403,6 +403,8 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .badge.w-off{background:rgba(148,163,184,.14);color:#94a3b8;border:1px solid rgba(148,163,184,.3)}
 .warr{margin-top:6px}
 
+.wa-list{margin-bottom:12px}.wa-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e5e9f0)}.wa-who{display:flex;flex-direction:column;min-width:0}.wa-who span{font-size:12px;color:var(--muted)}
+
 </style>
 </head>
 <body>
@@ -739,7 +741,7 @@ const STATUS_ORDER = ['waiting', 'repairing', 'ready', 'delivered'];
 function defaultState() {
   return {
     version: 1,
-    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30 },
+    settings: { shopName: 'السنترال', phone: '', openingBalance: 0, warrantyDays: 30, waReadyTpl: '', waWarrTpl: '' },
     devices: [],
     cash: [],
     products: [],
@@ -1194,6 +1196,43 @@ function nearLimitWallets() {
   });
 }
 
+/* ---------- واتساب ---------- */
+const WA_DEFAULT = {
+  ready: 'أهلاً {الاسم}، جهازك {الجهاز} جاهز للاستلام من {المحل}. في انتظارك.',
+  warr: 'أهلاً {الاسم}، تذكير بسيط: جهازك {الجهاز} عليه ضمان {مدة_الضمان} يوم من {المحل} لحد {نهاية_الضمان}. لو حصل أي مشكلة كلمنا.'
+};
+function waTemplate(kind) {
+  const k = kind === 'warr' ? 'waWarrTpl' : 'waReadyTpl';
+  const v = String((DB && DB.settings && DB.settings[k]) || '').trim();
+  return v || WA_DEFAULT[kind === 'warr' ? 'warr' : 'ready'];
+}
+function waNumber(phone) {
+  let n = String(phone || '').replace(/[^0-9]/g, '');
+  if (!n) return '';
+  if (n.indexOf('00') === 0) n = n.slice(2);
+  else if (n.charAt(0) === '0') n = '20' + n.slice(1);
+  return n.length >= 10 ? n : '';
+}
+function waText(dev, kind) {
+  const end = warrantyEndOf(dev);
+  const map = {
+    'الاسم': dev.customer || '',
+    'الجهاز': deviceSummary(dev),
+    'المحل': (DB.settings.shopName || 'السنترال'),
+    'مدة_الضمان': String(warrantyDaysOf(dev)),
+    'نهاية_الضمان': end ? fmtDate(end.toISOString()) : ''
+  };
+  return waTemplate(kind).replace(/\{([^{}]+)\}/g, (m, k) => (k in map ? map[k] : m));
+}
+function waLink(dev, kind) {
+  const n = waNumber(dev.phone);
+  if (!n) return '';
+  return 'https://wa.me/' + n + '?text=' + encodeURIComponent(waText(dev, kind));
+}
+function waPending() {
+  return DB.devices.filter((d) => d.status === 'ready' && !d.waReadySent && waNumber(d.phone));
+}
+
 /* ===== واجهة تطبيق السنترال ===== */
 const state = {
   tab: 'devices',
@@ -1281,6 +1320,15 @@ function deviceCard(dev, opts) {
   '</div>';
 }
 
+function waListHtml() {
+  const l = waPending();
+  if (!l.length) return '';
+  return '<div class="card wa-list"><div class="section-title"><h2>📲 جاهزة ومتبلّغش عنها (' + l.length + ')</h2></div>' +
+    l.map((d) => '<div class="wa-row"><div class="wa-who"><b>' + esc(d.customer || 'بدون اسم') + '</b><span>' + esc(deviceSummary(d)) + '</span></div>' +
+      '<button class="btn sm green" data-act="waReady" data-id="' + d.id + '">ابعت واتساب</button></div>').join('') +
+    '</div>';
+}
+
 /* ---------- شاشة الأجهزة ---------- */
 function renderDevices() {
   const counts = countByStatus();
@@ -1315,6 +1363,7 @@ function renderDevices() {
         '<div><div class="k">عليها فواتح</div><div class="v">' + money(totalOutstanding()) + '</div></div>' +
       '</div>' +
     '</div>' +
+    waListHtml() +
     '<div class="search">' +
       '<span class="ico">🔍</span>' +
       '<input id="qDevices" type="search" placeholder="ابحث باسم العميل أو الرقم أو الموديل" value="' + esc(state.q) + '">' +
@@ -1486,6 +1535,12 @@ function renderReport() {
       '<div class="field"><label>الضمان الافتراضي (يوم)</label>' +
         '<input id="warrantyInput" type="number" inputmode="numeric" min="0" step="1" value="' + warrantyDaysOf({}) + '">' +
         '<div class="hint">بيتطبق على أي إصلاح مش محدّد له ضمان خاص</div></div>' +
+      '<div class="field"><label>رسالة واتساب: الجهاز جاهز</label>' +
+        '<textarea id="waReadyInput" dir="rtl">' + esc(waTemplate('ready')) + '</textarea>' +
+        '<div class="hint">بيتبدّل تلقائي: {الاسم} {الجهاز} {المحل}</div></div>' +
+      '<div class="field"><label>رسالة واتساب: تذكير الضمان</label>' +
+        '<textarea id="waWarrInput" dir="rtl">' + esc(waTemplate('warr')) + '</textarea>' +
+        '<div class="hint">بيتبدّل تلقائي: {الاسم} {الجهاز} {المحل} {مدة_الضمان} {نهاية_الضمان}</div></div>' +
       '<button class="btn dark block" data-act="saveSettings">حفظ الإعدادات</button>' +
       '<button class="btn red block" style="margin-top:10px" data-act="wipe">مسح كل البيانات</button>' +
       '<div class="hint" style="text-align:center;margin-top:14px">بياناتك محفوظة على الموبايل ده بس. اعمل تصدير نسخة كل فترة.</div>' +
@@ -1589,7 +1644,7 @@ function deviceSheet(id) {
       (warrantyChip(dev) ? '<div class="kv"><span class="k">حالة الضمان</span><span class="v">' + warrantyChip(dev) + '</span></div>' : '') +
     '</div>' +
     (history ? '<div class="hist">' + history + '</div>' : '') +
-    callBtns +
+    callBtns + waBtns(dev) +
     '<div class="btn-row">' +
       (dev.status !== 'delivered' ? '<button class="btn primary" data-act="deliver" data-id="' + dev.id + '">تسليم الجهاز</button>' : '') +
       (remain > 0 ? '<button class="btn green" data-act="pay" data-id="' + dev.id + '">استلام دفعة</button>' : '') +
@@ -1600,6 +1655,17 @@ function deviceSheet(id) {
     '</div>' +
     '<button class="btn ghost block" data-act="close" style="margin-top:8px">إغلاق</button>'
   );
+}
+
+function waBtns(dev) {
+  if (!dev.phone) return '';
+  if (!waNumber(dev.phone)) return '<div class="hint">رقم التليفون مش مظبوط لواتساب</div>';
+  let h = '';
+  if (dev.status === 'ready' || dev.status === 'delivered')
+    h += '<button class="btn green" data-act="waReady" data-id="' + dev.id + '">📲 واتساب: الجهاز جاهز' + (dev.waReadySent ? ' ✓ اتبعت' : '') + '</button>';
+  if (dev.status === 'delivered')
+    h += '<button class="btn green" data-act="waWarr" data-id="' + dev.id + '">📲 واتساب: تذكير الضمان' + (dev.waWarrSent ? ' ✓ اتبعت' : '') + '</button>';
+  return h ? '<div class="btn-row">' + h + '</div>' : '';
 }
 
 function deliverSheet(id) {
@@ -1741,6 +1807,16 @@ document.addEventListener('click', (e) => {
   if (act === 'filter') { state.filter = el.dataset.filter; renderDevices(); return; }
   if (act === 'goStockLow') { state.tab = 'stock'; stockState.filter = 'low'; stockState.q = ''; render(); return; }
   if (act === 'goArchive') { state.tab = 'archive'; state.qArchive = ''; render(); return; }
+  if (act === 'waReady' || act === 'waWarr') {
+    const dev = deviceById(el.dataset.id);
+    const url = dev && waLink(dev, act === 'waWarr' ? 'warr' : 'ready');
+    if (!url) { toast('رقم التليفون مش مظبوط'); return; }
+    updateDevice(dev.id, act === 'waWarr' ? { waWarrSent: new Date().toISOString() } : { waReadySent: new Date().toISOString() });
+    window.open(url, '_blank');
+    render();
+    if (state.sheetDevice) deviceSheet(dev.id);
+    return;
+  }
   if (act === 'goDevices') { state.tab = 'devices'; render(); return; }
   if (act === 'goProfit') { state.tab = 'profit'; render(); return; }
   if (act === 'close') { closeSheet(); return; }
@@ -1750,6 +1826,9 @@ document.addEventListener('click', (e) => {
     DB.settings.shopName = inputVal('shopNameInput') || 'السنترال';
     DB.settings.openingBalance = inputNum('openingInput');
     DB.settings.warrantyDays = Math.max(0, Math.round(inputNum('warrantyInput')));
+    { const r = inputVal('waReadyInput'), w = inputVal('waWarrInput');
+      DB.settings.waReadyTpl = (r === WA_DEFAULT.ready) ? '' : r;
+      DB.settings.waWarrTpl = (w === WA_DEFAULT.warr) ? '' : w; }
     saveDB(); render(); toast('اتحفظت الإعدادات');
     return;
   }
