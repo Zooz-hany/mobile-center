@@ -460,6 +460,7 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 
 /* ---------- الوضع الليلي ---------- */
 :root[data-theme="dark"]{
+  color-scheme: dark;
   --bg:#0a1220;
   --card:#131d2c;
   --ink:#e9eef7;
@@ -3188,14 +3189,14 @@ function monthReportText(prefix) {
   return 'تقرير شهر ' + mName + ' — ' + shop + '\n' +
     '• أجهزة استلمتها: ' + recv + '\n' +
     '• أجهزة سلّمتها: ' + del.length + '\n' +
-    '• إيراد الصيانة: ' + money(revenue) + ' ج.م\n' +
-    '• قطع الغيار: ' + money(parts) + ' ج.م\n' +
-    '• ربح الصيانة: ' + money(revenue - parts) + ' ج.م\n' +
-    '• أقساط محصّلة: ' + money(inst) + ' ج.م\n' +
-    '• دخل الخزنة: ' + money(cin) + ' ج.م\n' +
-    '• مصروفات: ' + money(cout) + ' ج.م\n' +
-    '• فواتح لسه على العملاء: ' + money(totalOutstanding()) + ' ج.م\n' +
-    '• رصيد الخزنة دلوقتي: ' + money(totalCash()) + ' ج.م\n' +
+    '• إيراد الصيانة: ' + money(revenue)\n' +
+    '• قطع الغيار: ' + money(parts)\n' +
+    '• ربح الصيانة: ' + money(revenue - parts)\n' +
+    '• أقساط محصّلة: ' + money(inst)\n' +
+    '• دخل الخزنة: ' + money(cin)\n' +
+    '• مصروفات: ' + money(cout)\n' +
+    '• فواتح لسه على العملاء: ' + money(totalOutstanding())\n' +
+    '• رصيد الخزنة دلوقتي: ' + money(totalCash())\n' +
     '— Z-PRO';
 }
 function monthWaSend() {
