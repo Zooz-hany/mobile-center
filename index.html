@@ -2995,29 +2995,39 @@ async function notifEnable() {
       notifHelp('الإذن مرفوض من إعدادات المتصفح', ['دوس على علامة القفل جنب اسم الموقع في كروم.', 'اختار "الإشعارات" وخليها "السماح".', 'ارجع للتطبيق واضغط "تشغيل الإشعارات" تاني.']);
       return;
     }
-    const perm = await Notification.requestPermission();
+    let perm = Notification.permission;
+    if (perm !== 'granted') perm = await Notification.requestPermission();
     if (perm !== 'granted') {
       notifHelp('الإذن مرفوض', ['لو ظهرت لك نافذة السماح ورفضتها، اتبع خطوات القفل جنب اسم الموقع لتغييرها لـ"السماح".', 'على آيفون: الإعدادات → الإشعارات → اسم التطبيق → السماح.']);
       return;
     }
-    await cloudLoadSdk();
-    if (!(window.firebase && window.firebase.messaging)) await cloudLoadScript(SDK_BASE + 'firebase-messaging-compat.js');
     const reg = await navigator.serviceWorker.ready;
-    if (window.firebase && window.firebase.messaging) {
+    let shown = false, errText = '';
+    try {
+      await reg.showNotification('Z-PRO', { body: 'الإشعارات اتشغلت على الجهاز ده ✅', icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'ar' });
+      shown = true;
+    } catch (e) { errText = (e && (e.name || '') + ' ' + (e.message || '')).trim(); }
+    try { localStorage.setItem('mc_notif_on', '1'); } catch (e) {}
+    if (!shown) {
+      notifHelp('الإشعارات مش راضية تظهر', ['المتصفح رفض إظهار الإشعار.', errText ? ('سبب تقني: ' + errText) : '', 'اقفل التطبيق وافتحه من كروم تاني وجرب.']);
+      return;
+    }
+    toast('الإشعارات اتشغلت');
+    render();
+    (async function () {
       try {
+        await cloudLoadSdk();
+        if (!(window.firebase && window.firebase.messaging)) await cloudLoadScript(SDK_BASE + 'firebase-messaging-compat.js');
+        if (!(window.firebase && window.firebase.messaging)) return;
         const msg = firebase.messaging();
         try { msg.useServiceWorker(reg); } catch (e) {}
         const tok = await msg.getToken({ vapidKey: VAPID_PUB });
         if (tok) { try { localStorage.setItem('mc_pushtoken', tok); } catch (e) {} await pushSaveToken(tok); }
       } catch (e) {}
-    }
-    try {
-      await reg.showNotification('Z-PRO', { body: 'الإشعارات اتشغلت على الجهاز ده ✅', icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'ar' });
-    } catch (e) {}
-    toast('الإشعارات اتشغلت');
-    render();
+    })();
   } catch (e) {
-    notifHelp('حصلت مشكلة في تشغيل الإشعارات', ['اقفل التطبيق وافتحه من كروم تاني وجرب.', 'لو المشكلة فضلت، ابعتلنا صورة للرسالة.']);
+    const msg = (e && (e.name || '') + ' ' + (e.message || '')).trim();
+    notifHelp('حصلت مشكلة في تشغيل الإشعارات', ['اقفل التطبيق وافتحه من كروم تاني وجرب.', msg ? ('سبب تقني: ' + msg) : 'مفيش تفاصيل إضافية من المتصفح.']);
   }
 }
 
