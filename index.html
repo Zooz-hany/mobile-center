@@ -448,6 +448,10 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 .devav.big{width:104px;height:104px;font-size:44px;margin-bottom:16px}
 .devbio-line{color:#0f766e;font-weight:700;font-size:14px;margin-top:6px}
 
+.devav{width:56px;height:56px;background:none;box-shadow:none;border-radius:0}
+.devav.big{width:78px;height:78px;margin-bottom:16px}
+.devav svg{display:block}
+
 </style>
 </head>
 <body>
@@ -1834,7 +1838,7 @@ function renderAbout() {
   const initial = (d.name || 'م').trim().charAt(0).toUpperCase();
   const wa = devWaLink(d.phone);
   view.innerHTML = '<div class="aboutwrap">' +
-    '<div class="devav big">' + esc(initial) + '</div>' +
+    '<div class="devav big">' + devLogoSvg(78) + '</div>' +
     '<h2 class="devname">' + esc(d.name || 'المطوّر') + '</h2>' +
     (d.bio ? '<div class="devbio-line" dir="ltr">' + esc(d.bio) + '</div>' : '') +
     '<div class="devrole">تطوير البرنامج</div>' +
@@ -1855,7 +1859,7 @@ function devPage() {
   const initial = (d.name || 'م').trim().charAt(0).toUpperCase();
   const wa = devWaLink(d.phone);
   openSheet('<div class="devpage">' +
-    '<div class="devav">' + esc(initial) + '</div>' +
+    '<div class="devav">' + devLogoSvg(56) + '</div>' +
     '<h2 class="devname">' + esc(d.name || 'المطوّر') + '</h2>' +
     '<div class="devrole">تطوير البرنامج</div>' +
     (d.bio ? '<p class="devbio">' + esc(d.bio) + '</p>' : '') +
@@ -2902,6 +2906,17 @@ if ('serviceWorker' in navigator) {
       .then((reg) => { try { reg.update(); } catch (e) {} })
       .catch(() => {});
   });
+}
+
+function devLogoSvg(px){
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="'+px+'" height="'+px+'" role="img" aria-label="Ziad Hany">'+
+    '<defs><linearGradient id="mcz" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#121B2D"/><stop offset="1" stop-color="#0D7A72"/></linearGradient></defs>'+
+    '<rect width="100" height="100" rx="28" fill="url(#mcz)"/>'+
+    '<polygon points="24,24 76,24 76,35.5 24,35.5" fill="#fff"/>'+
+    '<polygon points="24,64.5 76,64.5 76,76 24,76" fill="#fff"/>'+
+    '<polygon points="60.48,24 76,24 39.52,64.5 24,64.5" fill="#fff"/>'+
+    '<circle cx="70.8" cy="59.3" r="5.2" fill="#34D399"/>'+
+  '</svg>';
 }
 
 /* ===== موديول المخزن ===== */
