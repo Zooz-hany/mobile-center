@@ -423,12 +423,25 @@ input,select,textarea{font-family:inherit;font-size:16px;color:var(--ink)}
 #invPrint{display:none}
 @media print{body.printing>*:not(#invPrint):not(#stickerPrint){display:none!important}body.printing #invPrint{display:block!important;max-width:520px;margin:0 auto}body.printing #stickerPrint{display:block!important;margin:0!important;padding:0!important}body.printing #stickerPrint img{display:block}body.printing{overflow:visible!important;background:#fff;margin:0!important}}
 
-.devcard{display:flex;align-items:center;gap:12px;margin:14px 0 6px;padding:12px 14px;border-radius:16px;background:#fff;border:1px solid var(--line);text-decoration:none;color:inherit}
+.devcard{display:flex;align-items:center;gap:12px;margin:14px 0 6px;padding:12px 14px;border-radius:16px;background:#fff;border:1px solid var(--line);text-decoration:none;color:inherit;width:100%;text-align:right;font-family:inherit;font-size:inherit;cursor:pointer}
 .devcard-ic{font-size:24px}
 .devcard-tx{display:flex;flex-direction:column;flex:1;min-width:0}
 .devcard-tx small{color:var(--muted);font-size:12px}
 .devcard-tx b{font-size:15px}
 .devcard-go{color:#0d9488;font-weight:700;font-size:13px;white-space:nowrap}
+
+/* ---------- صفحة المطوّر ---------- */
+.devpage{text-align:center;padding:6px 2px 2px}
+.devav{width:76px;height:76px;border-radius:50%;margin:4px auto 12px;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800;color:#fff;background:linear-gradient(160deg,#0b1220,#0f766e);box-shadow:0 10px 22px -14px #0b1220}
+.devname{margin:0;font-size:22px;letter-spacing:-.2px}
+.devrole{color:#0f766e;font-weight:700;font-size:13px;margin-top:4px}
+.devbio{color:#64748b;font-size:13.5px;line-height:1.7;margin:10px 8px 0}
+.devphone{color:#334155;font-size:14px;font-weight:700;margin-top:8px}
+.devbtns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:18px}
+.devbtn{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:999px;color:#fff;font-weight:700;font-size:14px;text-decoration:none}
+.devbtn.wa{background:#25d366}
+.devbtn.fb{background:#1877f2}
+.devbtn.li{background:#0a66c2}
 
 </style>
 </head>
@@ -719,7 +732,9 @@ async function activateCodeOnline(input) {
       code: fmtCode(code), code12: code, licenseId: 'MC' + code,
       plan: lic.plan || 'standard', master: false, fresh: true,
       maxDevices: Number(lic.maxDevices || 1), lastCheckAt: now,
-      devName: lic.devName || '', devPhone: lic.devPhone || '', expiresAt: lic.expiresAt || null, skew: (licRes.serverNow ? licRes.serverNow - Date.now() : 0)
+      devName: lic.devName || '', devPhone: lic.devPhone || '',
+      devFacebook: lic.devFacebook || '', devLinkedin: lic.devLinkedin || '', devBio: lic.devBio || '',
+      expiresAt: lic.expiresAt || null, skew: (licRes.serverNow ? licRes.serverNow - Date.now() : 0)
     }
   };
 }
@@ -773,6 +788,7 @@ async function verifyLicenseOnline() {
   if (sNow) { LICENSE.skew = sNow - Date.now(); LICENSE.maxSeen = Math.max(Number(LICENSE.maxSeen) || 0, sNow); }
   LICENSE.expiresAt = lic.expiresAt || null;
   LICENSE.devName = lic.devName || ''; LICENSE.devPhone = lic.devPhone || '';
+  LICENSE.devFacebook = lic.devFacebook || ''; LICENSE.devLinkedin = lic.devLinkedin || ''; LICENSE.devBio = lic.devBio || '';
   if (lic.expiresAt && licenseNow() >= new Date(lic.expiresAt).getTime()) {
     saveLicense();
     return { expired: true, expiresAt: lic.expiresAt };
@@ -1715,18 +1731,51 @@ function devWaLink(p) {
   else if (d.charAt(0) === '0') d = '2' + d.slice(1);
   return 'https://wa.me/' + d;
 }
-function devCardHtml() {
+function devInfo() {
   const S = DB.settings || {};
+  const L = LICENSE || {};
   const ownP = String(S.devPhone || '').trim();
-  const phone = ownP || String((LICENSE && LICENSE.devPhone) || '').trim();
-  const name = (ownP ? String(S.devName || '') : String((S.devName || '') || (LICENSE && LICENSE.devName) || '')).trim();
-  const link = devWaLink(phone);
-  if (!link) return '';
-  return '<a class="devcard" href="' + esc(link) + '" target="_blank" rel="noopener">' +
+  return {
+    name: (ownP ? String(S.devName || '') : String(S.devName || L.devName || '')).trim(),
+    phone: (ownP || String(L.devPhone || '')).trim(),
+    fb: String(L.devFacebook || '').trim(),
+    li: String(L.devLinkedin || '').trim(),
+    bio: String(L.devBio || '').trim()
+  };
+}
+function devCardHtml() {
+  const d = devInfo();
+  if (!d.name && !d.phone && !d.fb && !d.li) return '';
+  return '<button class="devcard" type="button" data-act="devPage">' +
     '<span class="devcard-ic">💬</span>' +
-    '<span class="devcard-tx"><small>تطوير وصيانة البرنامج</small><b>' + esc(name || 'المطوّر') + '</b>' +
-    '<small dir="ltr">' + esc(phone) + '</small></span>' +
-    '<span class="devcard-go">كلّمه واتساب ›</span></a>';
+    '<span class="devcard-tx"><small>تطوير وصيانة البرنامج</small><b>' + esc(d.name || 'المطوّر') + '</b>' +
+    (d.phone ? '<small dir="ltr">' + esc(d.phone) + '</small>' : '') + '</span>' +
+    '<span class="devcard-go">عن المطور ›</span></button>';
+}
+function devIcon(kind) {
+  if (kind === 'wa') return '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm0 2a8 8 0 014.1 14.9l-.4.2-2.4-.6-2.9.8.8-2.7-.2-.4A8 8 0 0112 4zm-3 4.2c-.3 0-.6.1-.8.4-.3.4-.6.9-.6 1.5 0 .9.6 1.8 1 2.3.7 1 1.9 2.3 3.6 3 1.3.6 1.7.5 2.1.5.5-.1 1.2-.6 1.4-1.1.2-.5.2-.9.1-1-.1-.1-.2-.2-.5-.3l-1.4-.7c-.2-.1-.4-.1-.5.1l-.6.8c-.1.2-.3.2-.5.1-.6-.3-1.2-.6-1.7-1.2-.4-.5-.6-.9-.7-1.1-.1-.2 0-.3.1-.4l.5-.6c.1-.2.1-.3 0-.5l-.6-1.4c-.1-.3-.3-.4-.5-.4z"/></svg>';
+  if (kind === 'fb') return '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13.6 21v-7.4h2.5l.4-2.9h-2.9V8.9c0-.8.2-1.4 1.4-1.4h1.6V4.9c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.5-4 4.1v2.8H7.7v2.9h2.5V21h3.4z"/></svg>';
+  return '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M6.9 8.6H4.2V20h2.7V8.6zM5.5 4a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2zM20 13.7c0-3-1.6-4.5-3.8-4.5-1.7 0-2.5.9-2.9 1.6V8.6h-2.7V20h2.7v-6.1c0-1.3.7-2.1 1.8-2.1 1.1 0 1.7.7 1.7 2.1V20H20v-6.3z"/></svg>';
+}
+function devPage() {
+  const d = devInfo();
+  const btn = (cls, href, label, kind) =>
+    '<a class="devbtn ' + cls + '" href="' + esc(href) + '" target="_blank" rel="noopener">' + devIcon(kind) + '<span>' + label + '</span></a>';
+  const initial = (d.name || 'م').trim().charAt(0).toUpperCase();
+  const wa = devWaLink(d.phone);
+  openSheet('<div class="devpage">' +
+    '<div class="devav">' + esc(initial) + '</div>' +
+    '<h2 class="devname">' + esc(d.name || 'المطوّر') + '</h2>' +
+    '<div class="devrole">تطوير وصيانة البرنامج</div>' +
+    (d.bio ? '<p class="devbio">' + esc(d.bio) + '</p>' : '') +
+    (d.phone ? '<div class="devphone" dir="ltr">' + esc(d.phone) + '</div>' : '') +
+    '<div class="devbtns">' +
+      (wa ? btn('wa', wa, 'واتساب', 'wa') : '') +
+      (d.fb ? btn('fb', d.fb, 'فيسبوك', 'fb') : '') +
+      (d.li ? btn('li', d.li, 'لينكدإن', 'li') : '') +
+    '</div>' +
+    '<button class="btn ghost block" data-act="close" style="margin-top:14px">إغلاق</button>' +
+  '</div>');
 }
 
 /* ---------- الرسم العام ---------- */
@@ -2313,6 +2362,7 @@ document.addEventListener('click', (e) => {
   if (act === 'invPrint') { invoicePrint(); return; }
   if (act === 'invImg') { invoiceSaveImage(el.dataset.id); return; }
   if (act === 'invWa') { invoiceWhatsApp(el.dataset.id); return; }
+  if (act === 'devPage') { devPage(); return; }
   if (act === 'sticker') { stickerSheet(el.dataset.id); return; }
   if (act === 'stickerPrint') { stickerPrint(el.dataset.id); return; }
   if (act === 'goDevices') { state.tab = 'devices'; render(); return; }
