@@ -1610,6 +1610,8 @@ function renderDevices() {
       '</button>'
     : '';
 
+  const licAlert = licRenewHtml();
+
   view.innerHTML = forgotAlert + stockAlert +
     '<div class="hero">' +
       '<div class="label">أجهزة في المحل دلوقتي</div>' +
@@ -2569,6 +2571,7 @@ document.addEventListener('click', (e) => {
   if (act === 'invWa') { invoiceWhatsApp(el.dataset.id); return; }
   if (act === 'devPage') { devPage(); return; }
   if (act === 'plan') { planSheet(el.dataset.id); return; }
+  if (act === 'licRenew') { licRenewOpen(); return; }
   if (act === 'monthWa') { monthWaSend(); return; }
   if (act === 'monthWaGo') { try { window.open(window.__monthWaUrl || 'https://wa.me/', '_blank'); } catch (e) {} return; }
   if (act === 'pushOn') { notifEnable(); return; }
@@ -3096,6 +3099,28 @@ async function notifTest() {
 }
 
 /* ---------- التنبيهات ---------- */
+function licRenewHtml() {
+  try {
+    if (!LICENSE || !LICENSE.expiresAt) return '';
+    const days = Math.ceil((new Date(LICENSE.expiresAt).getTime() - Date.now()) / 86400000);
+    if (days < 0 || days > 3) return '';
+    const when = days === 0 ? 'النهاردة' : ('باقي ' + days + ' يوم');
+    return '<button class="alert" data-act="licRenew">' +
+      '<span class="a-ico">⏳</span>' +
+      '<span class="a-txt"><span class="a-title">الاشتراك قرب يخلص — ' + when + '</span>' +
+      '<span class="a-sub">كلم المطور عشان تجدده وتكمل شغلك من غير ما يقف</span></span>' +
+      '<span class="a-go">جدد ›</span>' +
+    '</button>';
+  } catch (e) { return ''; }
+}
+function licRenewOpen() {
+  const ph = String((LICENSE && LICENSE.devPhone) || DB.settings.devPhone || '').replace(/\D/g, '');
+  const intl = ph ? (ph.charAt(0) === '0' ? '2' + ph : ph) : '';
+  const msg = '\u0627\u0644\u0627\u0634\u062a\u0631\u0627\u0643 \u0628\u062a\u0627\u0639\u064a \u0641\u064a Z-PRO \u0642\u0631\u0628 \u064a\u062e\u0644\u0635\u060c \u0639\u0627\u064a\u0632 \u0623\u062c\u062f\u062f';
+  if (!intl) { toast('\u0645\u0641\u064a\u0634 \u0631\u0642\u0645 \u0644\u0644\u0645\u0637\u0648\u0631'); return; }
+  try { window.open('https://wa.me/' + intl + '?text=' + encodeURIComponent(msg), '_blank'); } catch (e) {}
+}
+
 function alertsList() {
   const out = [];
   const now = new Date();
@@ -3189,14 +3214,14 @@ function monthReportText(prefix) {
   return 'تقرير شهر ' + mName + ' — ' + shop + '\n' +
     '• أجهزة استلمتها: ' + recv + '\n' +
     '• أجهزة سلّمتها: ' + del.length + '\n' +
-    '• إيراد الصيانة: ' + money(revenue)\n' +
-    '• قطع الغيار: ' + money(parts)\n' +
-    '• ربح الصيانة: ' + money(revenue - parts)\n' +
-    '• أقساط محصّلة: ' + money(inst)\n' +
-    '• دخل الخزنة: ' + money(cin)\n' +
-    '• مصروفات: ' + money(cout)\n' +
-    '• فواتح لسه على العملاء: ' + money(totalOutstanding())\n' +
-    '• رصيد الخزنة دلوقتي: ' + money(totalCash())\n' +
+    '• إيراد الصيانة: ' + money(revenue) + '\n' +
+    '• قطع الغيار: ' + money(parts) + '\n' +
+    '• ربح الصيانة: ' + money(revenue - parts) + '\n' +
+    '• أقساط محصّلة: ' + money(inst) + '\n' +
+    '• دخل الخزنة: ' + money(cin) + '\n' +
+    '• مصروفات: ' + money(cout) + '\n' +
+    '• فواتح لسه على العملاء: ' + money(totalOutstanding()) + '\n' +
+    '• رصيد الخزنة دلوقتي: ' + money(totalCash()) + '\n' +
     '— Z-PRO';
 }
 function monthWaSend() {
