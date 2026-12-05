@@ -1327,6 +1327,66 @@ function waPending() {
   return DB.devices.filter((d) => d.status === 'ready' && !d.waReadySent && waNumber(d.phone));
 }
 
+/* ---------- الأقساط ---------- */
+function planDueDate(firstDue, i, every) {
+  const d = new Date(String(firstDue || '') + 'T00:00:00');
+  if (isNaN(d.getTime())) return '';
+  d.setDate(d.getDate() + i * (Number(every) || 30));
+  return todayStr(d);
+}
+function planOf(dev) {
+  const p = dev && dev.plan;
+  if (!p || !(Number(p.count) > 0) || !(Number(p.amount) > 0)) return null;
+  const amount = Math.round(Number(p.amount) * 100) / 100;
+  const count = Math.max(1, Math.round(Number(p.count)));
+  const every = Number(p.every) || 30;
+  const per = Math.round((amount / count) * 100) / 100;
+  const base = Number(p.base) || 0;
+  const paidNow = Math.max(0, Math.round(((Number(dev.paid) || 0) - base) * 100) / 100);
+  const items = [];
+  for (let i = 0; i < count; i++) {
+    const amt = i === count - 1 ? Math.round((amount - per * (count - 1)) * 100) / 100 : per;
+    items.push({ n: i + 1, amount: amt, due: planDueDate(p.firstDue, i, every), paid: false, paidAmount: 0 });
+  }
+  let left = paidNow;
+  items.forEach((it) => {
+    const pay = Math.max(0, Math.min(left, it.amount));
+    it.paidAmount = Math.round(pay * 100) / 100;
+    left = Math.round((left - pay) * 100) / 100;
+    it.paid = pay >= it.amount - 0.005;
+  });
+  const next = items.filter((it) => !it.paid)[0] || null;
+  const paidCount = items.filter((it) => it.paid).length;
+  return {
+    amount: amount, count: count, every: every, per: per, items: items, next: next,
+    paidCount: paidCount, paidNow: paidNow,
+    remaining: Math.max(0, Math.round((amount - paidNow) * 100) / 100),
+    firstDue: p.firstDue || ''
+  };
+}
+function planState(it) {
+  if (it.paid) return { k: 'paid', label: 'مدفوع' };
+  const days = daysBetween(it.due);
+  if (days > 0) return { k: 'late', label: 'متأخر ' + days + ' يوم' };
+  if (days === 0) return { k: 'today', label: 'مستحق النهاردة' };
+  return { k: 'next', label: 'بعد ' + (-days) + ' يوم' };
+}
+function planWaText(dev) {
+  const pl = planOf(dev);
+  if (!pl || !pl.next) return '';
+  const shop = DB.settings.shopName || 'السنترال';
+  return 'أهلاً ' + (dev.customer || '') + '، تذكير بقسط جهازك (' + deviceSummary(dev) + ') في ' + shop +
+    ': القسط ' + pl.next.n + ' من ' + pl.count + ' بقيمة ' + fmtMoney(pl.next.amount) + ' ج.م' +
+    (pl.next.due ? ' مستحق يوم ' + fmtDate(pl.next.due) : '') +
+    '. الباقي عليك ' + fmtMoney(pl.remaining) + ' ج.م. شكراً.';
+}
+function planWaLink(dev) {
+  const n = waNumber(dev.phone);
+  const t = planWaText(dev);
+  if (!n || !t) return '';
+  return 'https://wa.me/' + n + '?text=' + encodeURIComponent(t);
+}
+
 /* ---------- رقم الجهاز القصير ---------- */
 function deviceNoOf(dev) {
   if (dev && dev.no) return dev.no;
@@ -1443,6 +1503,7 @@ function deviceCard(dev, opts) {
     '<div class="item-foot">' +
       '<div class="price">' + fmtMoney(dev.price) + ' <small>ج.م</small>' +
         (remain > 0 ? ' <span class="badge waiting" style="margin-inline-start:6px">فاتح ' + fmtMoney(remain) + '</span>' : '') +
+        (function () { const pl = planOf(dev); return (pl && pl.remaining > 0) ? ' <span class="badge" style="margin-inline-start:6px;background:#eef2ff;color:#3730a3">أقساط ' + pl.paidCount + '/' + pl.count + '</span>' : ''; })() +
       '</div>' +
       '<div class="meta">' + when + '</div>' +
     '</div>' +
@@ -1880,6 +1941,7 @@ function deviceSheet(id) {
       '<button class="btn ghost" data-act="invoice" data-id="' + dev.id + '">🧾 الفاتورة</button>' +
       '<button class="btn ghost" data-act="sticker" data-id="' + dev.id + '">🏷️ ستيكر الجهاز</button>' +
     '</div>' +
+    '<button class="btn ghost block" style="margin-top:8px" data-act="plan" data-id="' + dev.id + '">📅 الأقساط' + (planOf(dev) ? ' · ' + planOf(dev).paidCount + '/' + planOf(dev).count : '') + '</button>' +
     '<div class="btn-row">' +
       (dev.status !== 'delivered' ? '<button class="btn primary" data-act="deliver" data-id="' + dev.id + '">تسليم الجهاز</button>' : '') +
       (remain > 0 ? '<button class="btn green" data-act="pay" data-id="' + dev.id + '">استلام دفعة</button>' : '') +
@@ -2192,6 +2254,55 @@ function stickerPrint(id) {
   setTimeout(() => { if (document.getElementById('stickerPrint')) done(); }, 4000);
 }
 
+/* ---------- الأقساط ---------- */
+function planSheet(id) {
+  const dev = deviceById(id);
+  if (!dev) return;
+  const pl = planOf(dev);
+  if (!pl) {
+    const remain = remainingOf(dev);
+    if (remain <= 0) {
+      openSheet('<h3>الأقساط</h3><div class="hint">مفيش مبلغ متبقي على الجهاز ده، فمفيش أقساط تتسجل.</div>' +
+        '<button class="btn ghost block" data-act="close" style="margin-top:10px">إغلاق</button>');
+      return;
+    }
+    openSheet('<h3>خطة أقساط — ' + esc(dev.customer || '') + '</h3>' +
+      '<form data-form="plan" data-id="' + dev.id + '">' +
+        '<div class="field"><label>المبلغ اللي هيتقسم (ج.م)</label>' +
+          '<input name="amount" type="number" inputmode="decimal" step="any" min="1" value="' + remain + '">' +
+          '<div class="hint">المتبقي على العميل دلوقتي ' + money(remain) + ' · المدفوع قبل كده ' + money(dev.paid) + '</div></div>' +
+        '<div class="grid2">' +
+          '<div class="field"><label>عدد الأقساط</label><input name="count" type="number" inputmode="numeric" min="1" step="1" value="3"></div>' +
+          '<div class="field"><label>كل كام يوم</label><input name="every" type="number" inputmode="numeric" min="1" step="1" value="30"></div>' +
+        '</div>' +
+        '<div class="field"><label>تاريخ أول قسط</label><input name="firstDue" type="date" value="' + todayStr(new Date(Date.now() + 30 * 86400000)) + '"></div>' +
+        '<button class="btn primary block" type="submit">اعمل خطة الأقساط</button>' +
+        '<button class="btn ghost block" type="button" data-act="close" style="margin-top:8px">إلغاء</button>' +
+      '</form>');
+    return;
+  }
+  const rows = pl.items.map((it) => {
+    const st = planState(it);
+    const color = st.k === 'paid' ? 'var(--green)' : (st.k === 'late' ? 'var(--red)' : (st.k === 'today' ? '#b45309' : 'var(--muted)'));
+    return '<div class="kv"><span class="k">قسط ' + it.n + ' · ' + fmtDate(it.due) + '</span>' +
+      '<span class="v">' + money(it.amount) + ' <span style="color:' + color + ';font-weight:700">' + st.label + '</span></span></div>';
+  }).join('');
+  openSheet('<h3>أقساط — ' + esc(dev.customer || '') + '</h3>' +
+    '<div class="card">' +
+      '<div class="kv"><span class="k">إجمالي الخطة</span><span class="v">' + money(pl.amount) + '</span></div>' +
+      '<div class="kv"><span class="k">عدد الأقساط</span><span class="v">' + pl.count + ' كل ' + pl.every + ' يوم</span></div>' +
+      '<div class="kv"><span class="k">اتدفع</span><span class="v" style="color:var(--green)">' + money(pl.paidNow) + ' (' + pl.paidCount + '/' + pl.count + ')</span></div>' +
+      '<div class="kv"><span class="k">الباقي</span><span class="v" style="color:' + (pl.remaining > 0 ? 'var(--red)' : 'var(--muted)') + '">' + money(pl.remaining) + '</span></div>' +
+      rows +
+    '</div>' +
+    (pl.next ? '<div class="btn-row">' +
+      '<button class="btn primary" data-act="planPay" data-id="' + dev.id + '" data-amt="' + pl.next.amount + '">استلام قسط ' + pl.next.n + '</button>' +
+      (planWaLink(dev) ? '<button class="btn green" data-act="planRemind" data-id="' + dev.id + '">📲 تذكير واتساب</button>' : '') +
+    '</div>' : '') +
+    '<button class="btn ghost block" style="margin-top:10px" data-act="planCancel" data-id="' + dev.id + '">إلغاء خطة الأقساط</button>' +
+    '<button class="btn ghost block" data-act="close" style="margin-top:8px">إغلاق</button>');
+}
+
 function deliverSheet(id) {
   const dev = deviceById(id);
   if (!dev) return;
@@ -2209,15 +2320,16 @@ function deliverSheet(id) {
   );
 }
 
-function paySheet(id) {
+function paySheet(id, pre) {
   const dev = deviceById(id);
   if (!dev) return;
   const remain = remainingOf(dev);
+  const amtVal = (pre && Number(pre) > 0) ? pre : remain;
   openSheet('' +
     '<h3>استلام دفعة — ' + esc(dev.customer || '') + '</h3>' +
     '<form data-form="pay" data-id="' + dev.id + '">' +
       '<div class="field"><label>المبلغ المستلم (ج.م)</label>' +
-        '<input name="amount" type="number" inputmode="decimal" step="any" min="0" value="' + remain + '">' +
+        '<input name="amount" type="number" inputmode="decimal" step="any" min="0" value="' + amtVal + '">' +
         '<div class="hint">المتبقي على العميل ' + money(remain) + '</div></div>' +
       '<label class="check"><input type="checkbox" name="toCash" checked> أضف المبلغ للخزنة</label>' +
       '<button class="btn primary block" type="submit">تسجيل الدفعة</button>' +
@@ -2363,6 +2475,25 @@ document.addEventListener('click', (e) => {
   if (act === 'invImg') { invoiceSaveImage(el.dataset.id); return; }
   if (act === 'invWa') { invoiceWhatsApp(el.dataset.id); return; }
   if (act === 'devPage') { devPage(); return; }
+  if (act === 'plan') { planSheet(el.dataset.id); return; }
+  if (act === 'planPay') { paySheet(el.dataset.id, el.dataset.amt); return; }
+  if (act === 'planRemind') {
+    const dev = deviceById(el.dataset.id);
+    const url = dev && planWaLink(dev);
+    if (!url) { toast('رقم التليفون مش مظبوط'); return; }
+    window.open(url, '_blank');
+    return;
+  }
+  if (act === 'planCancel') {
+    const dev = deviceById(el.dataset.id);
+    if (!dev) return;
+    if (!confirm('هيتشال تذكير الأقساط عن الجهاز ده. المدفوع مش هيتغير. تكمل؟')) return;
+    updateDevice(dev.id, { plan: null });
+    toast('اتلغت خطة الأقساط');
+    render();
+    if (state.sheetDevice) deviceSheet(dev.id);
+    return;
+  }
   if (act === 'sticker') { stickerSheet(el.dataset.id); return; }
   if (act === 'stickerPrint') { stickerPrint(el.dataset.id); return; }
   if (act === 'goDevices') { state.tab = 'devices'; render(); return; }
@@ -2412,6 +2543,23 @@ document.addEventListener('submit', (e) => {
   if (!form) return;
   e.preventDefault();
   const kind = form.dataset.form;
+  if (kind === 'plan') {
+    const id = form.dataset.id;
+    const dev = deviceById(id);
+    if (!dev) return;
+    const fd2 = new FormData(form);
+    const amount = Number(fd2.get('amount')) || 0;
+    const count = Math.max(1, Math.round(Number(fd2.get('count')) || 1));
+    const every = Math.max(1, Math.round(Number(fd2.get('every')) || 30));
+    const firstDue = String(fd2.get('firstDue') || '') || todayStr(new Date());
+    if (!(amount > 0)) { toast('اكتب مبلغ صحيح'); return; }
+    updateDevice(id, { plan: { amount: amount, count: count, every: every, firstDue: firstDue, base: Number(dev.paid) || 0, createdAt: new Date().toISOString() } });
+    closeSheet();
+    render();
+    toast('اتعملت خطة أقساط');
+    planSheet(id);
+    return;
+  }
   const fd = new FormData(form);
 
   if (kind === 'license') {
