@@ -1912,10 +1912,7 @@ function renderAbout() {
     { name: 'Ziad Hany', role: 'تطوير البرنامج', phone: (d.phone || ''), mono: '',
       btns: (wa ? btn('wa', wa, 'واتساب', 'wa') : '') +
             (d.fb ? btn('fb', d.fb, 'فيسبوك', 'fb') : '') +
-            (d.li ? btn('li', d.li, 'لينكدإن', 'li') : '') },
-    { name: 'Taha Mahmoud', role: 'Cyber Security Engineer', phone: '01060053093', mono: personSvg(40),
-      btns: btn('wa', 'https://wa.me/201060053093', 'واتساب', 'wa') +
-            btn('li', 'https://www.linkedin.com/in/taha-mahmooud', 'لينكدإن', 'li') }
+            (d.li ? btn('li', d.li, 'لينكدإن', 'li') : '') }
   ];
   view.innerHTML = '<div class="aboutwrap">' +
     team.map(function (m) {
@@ -4426,4 +4423,4 @@ async function cloudMigrate() {
 
 </script>
 </body>
-</html>
+  </html>
